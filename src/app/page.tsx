@@ -109,6 +109,10 @@ export default function Home() {
           </div>
         </section>
 
+        <section className="block xposts-block" aria-label="Posts on X">
+          <XPosts />
+        </section>
+
         <section className="block" aria-labelledby="now-t">
           <div className="wrap">
             <div className="sec-head reveal">
@@ -278,7 +282,6 @@ export default function Home() {
               ))}
             </div>
           </div>
-          <XPosts />
         </section>
 
         <section className="contact" id="contact" aria-labelledby="contact-t">

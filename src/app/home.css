@@ -259,7 +259,8 @@
   .post .r { font-size: 14px; }
 
   /* X posts: an endless strip under the blog cards (track = two identical halves sliding by one half) */
-  .xposts { margin-top: 88px; }
+  /* its own band between the hero and "Now" */
+  section.block.xposts-block { padding-block: 72px; }
   .xposts-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
   .xposts-label { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--tb-muted); }
   .xposts-head a { font-size: 13.5px; color: var(--tb-muted); transition: color 0.2s; }
@@ -402,7 +403,7 @@
   }
   @media (max-width: 760px) {
     .nav-links { display: none; }
-    .xposts { margin-top: 64px; }
+    section.block.xposts-block { padding-block: 52px; }
     .xp { width: 280px; }
     .xp-marquee {
       -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18%, #000 94%, transparent 100%);
