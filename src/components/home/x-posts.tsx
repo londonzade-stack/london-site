@@ -50,10 +50,9 @@ function Byline({ date }: { date: string }) {
 }
 
 function PostCard({ post, hidden }: { post: XPost; hidden: boolean }) {
-  const big = !!post.text && post.text.length <= 40 && !post.article && !post.quote && !post.media && !post.reply;
   return (
     <a
-      className={`xp${big ? " xp-big" : ""}`}
+      className="xp"
       href={statusUrl(post.id)}
       target="_blank"
       rel="noopener noreferrer"

@@ -274,7 +274,8 @@
   }
   .xp-track { display: flex; width: max-content; animation: tb-xp-scroll var(--xp-duration, 80s) linear infinite; }
   .xp-marquee:hover .xp-track, .xp-marquee:focus-within .xp-track { animation-play-state: paused; }
-  .xp-set { display: flex; gap: 16px; margin: 0; padding: 0 16px 0 0; list-style: none; }
+  /* cards keep their natural height, like posts on X */
+  .xp-set { display: flex; align-items: flex-start; gap: 16px; margin: 0; padding: 0 16px 0 0; list-style: none; }
   .xp-set > li { display: flex; }
   .xp {
     position: relative;
@@ -311,7 +312,6 @@
     color: rgba(243, 244, 242, 0.92);
     white-space: pre-line;
   }
-  .xp-big .xp-text { margin-block: auto; font-size: 34px; font-weight: 600; line-height: 1.02; letter-spacing: -0.04em; }
   .xp-media { display: grid; gap: 2px; height: 150px; overflow: hidden; border: 1px solid var(--tb-hair); border-radius: 14px; }
   .xp-media[data-count="2"] { grid-template-columns: 1fr 1fr; }
   .xp-media-item { position: relative; display: block; min-width: 0; }
