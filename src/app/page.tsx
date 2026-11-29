@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Link from "next/link";
 import { HomeEffects } from "@/components/home/home-effects";
+import { XPosts } from "@/components/home/x-posts";
 import { APPS_LINKED, apps } from "@/data/apps";
 import { companies, experience } from "@/data/experience";
 import { socials } from "@/data/socials";
@@ -277,6 +278,7 @@ export default function Home() {
               ))}
             </div>
           </div>
+          <XPosts />
         </section>
 
         <section className="contact" id="contact" aria-labelledby="contact-t">
