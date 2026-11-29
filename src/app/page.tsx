@@ -35,6 +35,7 @@ export default function Home() {
           <nav className="nav-links" aria-label="Sections">
             <a href="#work">Work</a>
             <a href="#zade">ZADE</a>
+            <Link href="/games">Games</Link>
             <a href="#writing">Writing</a>
             <a href="#contact">Contact</a>
           </nav>
@@ -300,7 +301,8 @@ export default function Home() {
             <div className="foot">
               <span>&copy; {year} London Zade</span>
               <span>
-                <Link href="/blog">Blog</Link> &nbsp;·&nbsp; <Link href="/apps">ZADE</Link>
+                <Link href="/blog">Blog</Link> &nbsp;·&nbsp; <Link href="/apps">ZADE</Link> &nbsp;·&nbsp;{" "}
+                <Link href="/games">Games</Link>
               </span>
             </div>
           </div>

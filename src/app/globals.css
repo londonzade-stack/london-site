@@ -138,6 +138,24 @@ body {
   color: var(--foreground);
 }
 
+/* Mark + four links on a phone: tighten so nothing touches the pill's edge */
+@media (max-width: 420px) {
+  .site-nav {
+    gap: 16px;
+  }
+
+  .site-links {
+    gap: 14px;
+  }
+}
+
+/* The smallest phones: the "London Zade" mark already links home */
+@media (max-width: 360px) {
+  .site-links a[href="/"] {
+    display: none;
+  }
+}
+
 .site-main {
   padding-top: 56px;
 }
@@ -234,6 +252,118 @@ body {
   margin-top: 56px;
   font-size: 12.5px;
   color: var(--faint);
+}
+
+/* ---------------------------------------------------------------------------
+   Games
+   --------------------------------------------------------------------------- */
+.game-grid {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 640px) {
+  .game-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.game {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 18px;
+  transition: border-color 0.2s, background-color 0.2s;
+}
+
+.game:hover {
+  border-color: var(--border-strong);
+  background-color: var(--glass-hover);
+}
+
+.game-cover {
+  display: block;
+  aspect-ratio: 1200 / 630;
+  overflow: hidden;
+  border-bottom: 1px solid var(--glass-line);
+}
+
+.game-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.game:hover .game-cover img {
+  transform: scale(1.035);
+}
+
+.game-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px 18px;
+}
+
+.game-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.game-name {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--foreground);
+}
+
+.game-play {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+  transition: color 0.2s;
+}
+
+.game-play i {
+  display: inline-block;
+  font-style: normal;
+  transition: transform 0.2s;
+}
+
+.game:hover .game-play {
+  color: var(--foreground);
+}
+
+.game:hover .game-play i {
+  transform: translate(2px, -2px);
+}
+
+.game-desc {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.game-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.game-tags span {
+  padding: 3px 9px;
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* ---------------------------------------------------------------------------

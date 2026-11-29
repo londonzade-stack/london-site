@@ -7,6 +7,7 @@ const links = [
   { href: "/", label: "Home" },
   { href: "/blog", label: "Blog" },
   { href: "/apps", label: "ZADE" },
+  { href: "/games", label: "Games" },
 ];
 
 export function Nav() {
