@@ -1,0 +1,41 @@
+/* Cockpit art classes (see src/components/fly/art/svg.ts). Shared by all five aircraft. */
+.ck {
+  display: block;
+  overflow: visible;
+  font-family: var(--font-geist-sans), "Geist", system-ui, sans-serif;
+}
+.ck .f { fill: #050506; }
+.ck .face { fill: #0a0a0b; }
+.ck .scr { fill: #0b0c0e; }
+.ck .s,
+.ck .s1,
+.ck .s3 {
+  stroke: #f3f4f2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ck .s { stroke-width: 2; }
+.ck .s1 { stroke-width: 1.2; stroke-opacity: 0.5; }
+.ck .s3 { stroke-width: 3.2; }
+.ck :is(.s, .s1, .s3):not(.f, .face, .scr) { fill: none; }
+.ck .dim { opacity: 0.5; }
+.ck .t,
+.ck .tm {
+  fill: #f3f4f2;
+  stroke: none;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+.ck .tm { font-family: var(--font-geist-mono), "Geist Mono", ui-monospace, monospace; }
+.ck .prop-disc { stroke-dasharray: 3 9; }
+
+/* Annunciators: dark until the engine lights them */
+.ck .lamp { stroke-opacity: 0.55; }
+.ck .lamp-t { opacity: 0.45; }
+.ck [data-light].on .lamp { stroke-opacity: 1; }
+.ck [data-light="caution"].on .lamp { fill: #ffb020; stroke: #ffd37a; filter: drop-shadow(0 0 10px rgba(255, 176, 32, 0.85)); }
+.ck [data-light="warning"].on .lamp { fill: #ff3b30; stroke: #ff8a82; filter: drop-shadow(0 0 12px rgba(255, 59, 48, 0.9)); }
+.ck [data-light].on .lamp-t { fill: #0a0a0b; opacity: 1; font-weight: 700; }
+.ck [data-part="cas"] { opacity: 0; }
+.ck [data-part="cas"].on { opacity: 1; }
+.ck .cas { fill: #ffb020; }
