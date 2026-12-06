@@ -100,8 +100,9 @@ export async function buildWorld(THREE: Three, fontFamily: string, breathe: () =
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vD = -mv.z;
-        vA = alpha;
-        gl_PointSize = clamp(size * uScale / max(vD, 0.1), 1.0, 18.0); // capped: lights stay crisp dots up close
+        float px = size * uScale / max(vD, 0.1);
+        vA = alpha * min(1.0, px * px); // sub-pixel points dim instead of all becoming 1 px pills
+        gl_PointSize = clamp(px, 1.0, 18.0); // capped: lights stay crisp dots up close
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -243,10 +244,10 @@ export async function buildWorld(THREE: Three, fontFamily: string, breathe: () =
   const coast = buildCoast();
   add(zones.C, coast);
   await breathe();
-  add(zones.C, buildFarmland(31, { size: 36000 }), { pos: [-24000, 0, -6000] });
+  add(zones.C, buildFarmland(31, { size: 36000, crisp: ["e"] }), { pos: [-24200, 0, -6000] }); // its east edge meets US 17
   await breathe();
   for (const [i, x, y, z, l] of [
-    [41, -1500, 2600, 1500, 900],
+    [41, -4800, 2500, 1800, 900], // west of the jump run, so jumpers fall against the ground, not a cloud
     [42, 2600, 2300, -4500, 1100],
     [43, -7000, 2900, -7000, 900],
     [44, -11000, 3200, -11000, 1300],

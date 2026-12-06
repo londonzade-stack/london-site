@@ -133,10 +133,14 @@ export const LOOK_PITCH: Track = [
   [0.175, 3],
   [0.255, 3],
   [0.285, 0],
-  [0.56, 0],
-  [0.585, -34],
+  [0.505, 0],
+  [0.53, -9], // over the island the pilot looks down at the coast…
+  [0.56, -9],
+  [0.585, -34], // …then right, out of the jump door
   [0.655, -34],
-  [0.675, 0],
+  [0.675, -9],
+  [0.765, -9],
+  [0.771, 0],
 ];
 
 export const FOV: Track = [
@@ -223,6 +227,7 @@ export const SHAKE: Track = [
   [0.826, 1, "in"],
   [0.86, 0.85],
   [0.895, 0.15],
+  [0.9, 0],
 ];
 /** Master caution / warning lamps flashing. */
 export const LIGHTS: [number, number] = [0.83, 0.9];
@@ -279,7 +284,7 @@ export const IAS: Track = [
   [0.771, 200],
   [0.7711, 280, "linear"],
   [0.9, 275],
-  [0.9001, 290, "linear"],
+  [0.9001, 250, "linear"],
 ];
 /** Engine power 0–1 (tach / manifold needles, prop speed). */
 export const POWER: Track = [
@@ -329,7 +334,7 @@ export const POPUPS: Popup[] = [
   { id: "fw125", p0: 0.18, p1: 0.252, place: "right", anchor: { zone: "A", at: [-250, 16, -365], name: "hangarSign" } },
   { id: "takeoff", p0: 0.357, p1: 0.41, place: "top" },
   { id: "amelia", p0: 0.6, p1: 0.654, place: "left" }, // jumpers fall aft, i.e. screen-right in the door view
-  { id: "zade", p0: 0.712, p1: 0.765, place: "left" },
+  { id: "zade", p0: 0.712, p1: 0.765, place: "top" }, // both side windows (the twin's engines) stay clear
   { id: "wheelsup", p0: 0.797, p1: 0.828, place: "top" },
   { id: "furlough", p0: 0.85, p1: 0.889, place: "center" },
   { id: "slate", p0: 0.934, p1: 0.958, place: "left" },
