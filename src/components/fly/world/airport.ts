@@ -14,7 +14,7 @@
  *                  45 m wide (edges z = −957.5 / −1002.5).
  *   125th FW ramp  x −30…−330, z −260…−700. Six F-15 spots at x = −110 (engine parks the jets
  *                  nose +x), two arch-roof maintenance hangars behind them (facades at x = −250).
- *   KJAX scenery   tower (520, −420), terminal + garages x 300…900 / z −150…−380,
+ *   KJAX scenery   tower (300, −650), terminal + garages x 300…900 / z −150…−380,
  *                  tree-line ring ≈ 2.5–3 km out, approach lights off both runway ends.
  *
  * Anchors: f15_1…f15_6, rampLook, hangarSign, holdShort, lineup, rotate, tower.
@@ -46,7 +46,8 @@ const CONN = [-285, -675];
 const H1 = { xf: -250, xb: -320, zs: -300, zn: -430 };
 const H2 = { xf: -250, xb: -320, zs: -470, zn: -600 };
 const OPS = { x0: -300, x1: -232, z0: -690, z1: -648, h: 8.6 };
-const TOWER = { x: 520, z: -420 };
+/** KJAX tower: 20–40° right of the nose for the first half of the taxi, so the airport reads while its card is up. */
+const TOWER = { x: 300, z: -650 };
 
 /** Key numbers of the taxi/takeoff path, for the engine's camera rig. */
 export const KJAX = {
@@ -293,7 +294,7 @@ function twyAt(s: number, off: number, y = 0): Vec3 {
 /** Arc length of the hold-short line (z = HOLD_Z on the centerline). */
 const S_HOLD = HOLD_Z >= LEAD.z0 ? LEAD.z0 - HOLD_Z : LEAD.r * Math.asin((LEAD.z0 - HOLD_Z) / LEAD.r);
 
-function taxiwayB(L: Lines, P: Points, T: TextItem[]) {
+function taxiwayB(L: Lines, P: Points, S: Solids, T: TextItem[]) {
   const cx = LEAD.r;
   const cz = LEAD.z0;
   const r = LEAD.r;
@@ -388,23 +389,24 @@ function taxiwayB(L: Lines, P: Points, T: TextItem[]) {
     L.poly([e(-0.55, 0.62), e(0.55, 0.62), e(0.55, 1.08), e(-0.55, 1.08)], true, 0.6);
     for (const k of [-0.27, 0.27]) P.add([c[0] + hw[0] * k - th[0] * 0.06, 0.85, c[2] + hw[1] * k - th[1] * 0.06], 0.34, 0.95);
     const sp = twyAt(S_HOLD, sx * 18);
-    sign(L, T, "8-26", sp[0], sp[2], Math.atan2(-th[0], -th[1]));
+    sign(L, S, T, "8-26", sp[0], sp[2], Math.atan2(-th[0], -th[1]));
   }
-  // surface-painted holding position signs "8-26", either side of the centerline
+  // surface-painted holding position signs "8-26", either side of the centerline (kept below the
+  // hold line's brightness: at a grazing angle their outlines would otherwise smear into a jumble)
   const sc = S_HOLD - 4.6;
   const { t: tc, r: rc } = twyFrame(sc);
   for (const sx of [-1, 1]) {
     const c = twyAt(sc, sx * 5.6);
     const corner = (u: number, v: number): Vec3 => [c[0] + rc[0] * u + tc[0] * v, 0, c[2] + rc[1] * u + tc[1] * v];
-    L.poly([corner(-4, -2.7), corner(4, -2.7), corner(4, 2.7), corner(-4, 2.7)], true, 0.85);
-    L.poly([corner(-3.65, -2.35), corner(3.65, -2.35), corner(3.65, 2.35), corner(-3.65, 2.35)], true, 0.35);
-    paint(L, "8-26", [c[0] - tc[0] * 1.95, c[2] - tc[1] * 1.95], tc, 3.9, 0.9, 2);
+    L.poly([corner(-4, -2.7), corner(4, -2.7), corner(4, 2.7), corner(-4, 2.7)], true, 0.8);
+    L.poly([corner(-3.65, -2.35), corner(3.65, -2.35), corner(3.65, 2.35), corner(-3.65, 2.35)], true, 0.2);
+    paint(L, "8-26", [c[0] - tc[0] * 1.95, c[2] - tc[1] * 1.95], tc, 3.9, 0.6, 2);
   }
 }
 
 /* ---------------------------------------------------------------------------- runway */
 
-function runway(L: Lines, P: Points, T: TextItem[]) {
+function runway(L: Lines, P: Points, S: Solids, T: TextItem[]) {
   const { z: zc, x0, x1, half } = RWY;
   const zS = zc + half;
   const zN = zc - half;
@@ -440,8 +442,19 @@ function runway(L: Lines, P: Points, T: TextItem[]) {
     const bar = (t0: number, t1: number, o0: number, o1: number, a: number) => {
       for (const sg of [-1, 1]) L.groundRect(X(t0), zc + sg * o0, X(t1), zc + sg * o1, 0, a);
     };
-    for (let i = 0; i < 8; i++) bar(6, 51, 2 + i * 2.5, 3.5 + i * 2.5, 0.8); // piano keys
-    paint(L, desig, [X(57), zc], [d, 0], 18, 0.95, 3);
+    // Piano keys, 8 stripes each side. From the hold short they're seen nearly edge-on, where 32 long
+    // edges stack into a few pixels; kept faint, they read as a quiet grey band and the crisp short ends
+    // carry the stripe rhythm.
+    for (let i = 0; i < 8; i++) {
+      for (const sg of [-1, 1]) {
+        const za = zc + sg * (2 + i * 2.5);
+        const zb = zc + sg * (3.5 + i * 2.5);
+        L.seg([X(6), 0, za], [X(51), 0, za], 0.13).seg([X(6), 0, zb], [X(51), 0, zb], 0.13);
+        L.seg([X(6), 0, za], [X(6), 0, zb], 0.75).seg([X(51), 0, za], [X(51), 0, zb], 0.75);
+      }
+    }
+    // designation 12 m past the threshold bars (FAA); behind the lineup point, so it stays quiet
+    paint(L, desig, [X(63), zc], [d, 0], 18, 0.6, 3);
     bar(305, 350, 10, 18.5, 0.9); // aiming point
     for (const [t, n] of [[152, 3], [457, 2], [610, 2], [762, 1], [914, 1]] as const) {
       for (let j = 0; j < n; j++) bar(t, t + 22.5, 10 + j * 3.3, 11.8 + j * 3.3, 0.75);
@@ -465,8 +478,16 @@ function runway(L: Lines, P: Points, T: TextItem[]) {
     }
   }
 
-  // centerline: 36 m stripes / 24 m gaps, 0.9 m wide, between the designators
-  for (let a = x0 + 81; a + 36 <= x1 - 81; a += 60) L.groundRect(a, zc - 0.45, a + 36, zc + 0.45, 0, 0.92);
+  // centerline: 36 m stripes, ≈24 m gaps (spread evenly so both ends match), 0.9 m wide, starting 12 m
+  // past each designator
+  const cl0 = x0 + 93;
+  const cl1 = x1 - 93;
+  const nStripe = Math.floor((cl1 - cl0 + 24) / 60);
+  const clGap = (cl1 - cl0 - nStripe * 36) / (nStripe - 1);
+  for (let k = 0; k < nStripe; k++) {
+    const a = cl0 + k * (36 + clGap);
+    L.groundRect(a, zc - 0.45, a + 36, zc + 0.45, 0, 0.92);
+  }
 
   // edge lights every 60 m (none across the taxiway B mouth), centerline + TDZ lights
   for (let x = x0; x <= x1 + 0.1; x += 60) {
@@ -479,7 +500,7 @@ function runway(L: Lines, P: Points, T: TextItem[]) {
   }
 
   // distance-remaining signs (left of runway 8, every 1000 ft)
-  for (let k = 9; k >= 1; k--) sign(L, T, String(k), x1 - k * 304.8, zN - 14, -Math.PI / 2, 1.2, 1.55);
+  for (let k = 9; k >= 1; k--) sign(L, S, T, String(k), x1 - k * 304.8, zN - 14, -Math.PI / 2, 1.2, 1.55);
 
   // windsocks (wind out of the east — runway 8 in use) and the 8 glideslope mast
   windsock(L, [175, RWY.z - 82]);
@@ -513,13 +534,40 @@ function windsock(L: Lines, at: P2) {
   }
 }
 
-/** Airfield sign: framed Geist label on two short legs. */
-function sign(L: Lines, T: TextItem[], text: string, x: number, z: number, rotationY = 0, height = 0.9, y = 1.1) {
+/** Geist semibold advance widths (em) of the glyphs used on airfield signs. */
+const SIGN_ADV: Record<string, number> = {
+  " ": 0.236, "-": 0.422, B: 0.695, "↑": 0.709, "→": 0.797,
+  "0": 0.688, "1": 0.427, "2": 0.642, "3": 0.639, "4": 0.665, "5": 0.656, "6": 0.648, "7": 0.592, "8": 0.646, "9": 0.651,
+};
+
+/** Half width / half height (m) of a "sign" face as world.ts builds it: text + 0.55 em padding a side, 1.45 em tall. */
+function signHalf(text: string, height: number): [number, number] {
+  const em = [...text].reduce((s, c) => s + (SIGN_ADV[c] ?? 0.65), 0);
+  const h = height * 1.45;
+  return [(h * Math.ceil(112 * em + 123.2)) / Math.ceil(112 * 1.45) / 2, h / 2];
+}
+
+/**
+ * Airfield sign: framed Geist label on two legs, with a black occluder just behind the face. Text draws
+ * before lines and writes no depth, so without the occluder the ground lines and the horizon behind a sign
+ * would be painted straight across it; the occluder depth-rejects them (inset to the face's border stroke).
+ */
+function sign(L: Lines, S: Solids, T: TextItem[], text: string, x: number, z: number, rotationY = 0, height = 0.9, y = 1.1) {
   T.push({ text, position: [x, y, z], rotationY, height, style: "sign" });
-  const lx = Math.cos(rotationY);
+  const lx = Math.cos(rotationY); // along the face, left → right as read
   const lz = -Math.sin(rotationY);
-  const top = y - height * 0.8;
-  for (const s of [-0.38, 0.38]) L.seg([x + lx * s, 0, z + lz * s], [x + lx * s, top, z + lz * s], 0.5);
+  const nx = Math.sin(rotationY); // face normal, toward the reader
+  const nz = Math.cos(rotationY);
+  const [hw, hh] = signHalf(text, height);
+  const inset = 0.045 * height;
+  const bx = x - nx * 0.04;
+  const bz = z - nz * 0.04;
+  const at = (u: number, v: number): Vec3 => [bx + lx * u, y + v, bz + lz * u];
+  const w = hw - inset;
+  const h = hh - inset;
+  S.quad(at(-w, -h), at(w, -h), at(w, h), at(-w, h));
+  const leg = Math.max(0.32, hw * 0.55);
+  for (const s of [-leg, leg]) L.seg([x + lx * s, 0, z + lz * s], [x + lx * s, y - hh, z + lz * s], 0.5);
 }
 
 /* ----------------------------------------------------------------- 125th FW ramp */
@@ -670,25 +718,36 @@ function hangar(L: Lines, S: Solids, P: Points, o: { xf: number; xb: number; zs:
   // sliding door leaves
   const nL = 8;
   const lw = (2 * DS) / nL;
+  const leaf = (a: number, b: number, at: (s: number, y: number) => Vec3, framed: boolean) => {
+    const a1 = a + 0.14;
+    const b1 = b - 0.14;
+    const top = HG.door - 0.12;
+    L.seg(at(a1, 0.05), at(a1, top), 0.75).seg(at(b1, 0.05), at(b1, top), 0.75);
+    if (framed) L.seg(at(a1, top), at(b1, top), 0.75).seg(at(a1, 0.05), at(b1, 0.05), 0.5);
+    L.seg(at(a1, 0.55), at(b1, 0.55), 0.35);
+    L.seg(at(a1, 4.2), at(b1, 4.2), 0.26).seg(at(a1, 8), at(b1, 8), 0.26);
+    L.seg(at(a1, 9.1), at(b1, 9.1), 0.55).seg(at(a1, 11.5), at(b1, 11.5), 0.55);
+    for (let j = 1; j < 8; j++) {
+      const s = a1 + ((b1 - a1) * j) / 8;
+      L.seg(at(s, 9.1), at(s, 11.5), 0.32);
+      L.seg(at(s, 0.55), at(s, 9.1), 0.09);
+    }
+  };
   for (let k = 0; k < nL; k++) {
     const a = -DS + k * lw;
     const b = a + lw;
-    if (open && Math.abs((a + b) / 2) < open) continue;
-    const a1 = a + 0.14;
-    const b1 = b - 0.14;
-    L.seg(F(a1, 0.05), F(a1, HG.door - 0.12), 0.75).seg(F(b1, 0.05), F(b1, HG.door - 0.12), 0.75);
-    L.seg(F(a1, 0.55), F(b1, 0.55), 0.35);
-    L.seg(F(a1, 4.2), F(b1, 4.2), 0.26).seg(F(a1, 8), F(b1, 8), 0.26);
-    L.seg(F(a1, 9.1), F(b1, 9.1), 0.55).seg(F(a1, 11.5), F(b1, 11.5), 0.55);
-    for (let j = 1; j < 8; j++) {
-      const s = a1 + ((b1 - a1) * j) / 8;
-      L.seg(F(s, 9.1), F(s, 11.5), 0.32);
-      L.seg(F(s, 0.55), F(s, 9.1), 0.09);
+    const m = (a + b) / 2;
+    if (open && Math.abs(m) < open) {
+      // rolled outward on the front track: stacked in front of its neighbour, overshooting it a little so
+      // both leaves' edges show (the doubled verticals of a real stacked door)
+      const sh = Math.sign(m) * (lw + 0.35);
+      const xt = o.xf + 0.7;
+      S.quad([xt, 0, zc + a + sh], [xt, 0, zc + b + sh], [xt, HG.door - 0.1, zc + b + sh], [xt, HG.door - 0.1, zc + a + sh]);
+      leaf(a, b, (s, y) => [xt + 0.05, y, zc + s + sh], true);
+      continue;
     }
-    if (k === 1 || k === nL - 2) {
-      const m = (a + b) / 2;
-      L.poly([F(m - 0.6, 0.05), F(m - 0.6, 2.4), F(m + 0.6, 2.4), F(m + 0.6, 0.05)], false, 0.6);
-    }
+    leaf(a, b, F, false);
+    if (k === 1 || k === nL - 2) L.poly([F(m - 0.6, 0.05), F(m - 0.6, 2.4), F(m + 0.6, 2.4), F(m + 0.6, 0.05)], false, 0.6);
   }
 
   /* side walls */
@@ -850,9 +909,11 @@ function controlTower(L: Lines, S: Solids, P: Points) {
   block(L, S, [x - 26, 0, z - 22], [x + 22, 10, z + 16], 0.8);
   for (const [ya, yb] of [[1.5, 3.6], [5.8, 7.9]]) {
     rectX(L, x - 26.05, z - 20, z + 14, ya, yb, 0.4);
-    rectZ(L, z - 22.05, x - 24, x + 20, ya, yb, 0.4);
+    for (const zf of [z - 22.05, z + 16.05]) {
+      rectZ(L, zf, x - 24, x + 20, ya, yb, 0.4);
+      for (let xx = x - 21; xx < x + 20; xx += 3) L.seg([xx, ya, zf], [xx, yb, zf], 0.2);
+    }
     for (let zz = z - 17; zz < z + 14; zz += 3) L.seg([x - 26.05, ya, zz], [x - 26.05, yb, zz], 0.2);
-    for (let xx = x - 21; xx < x + 20; xx += 3) L.seg([xx, ya, z - 22.05], [xx, yb, z - 22.05], 0.2);
   }
   // shaft
   frustum(L, S, x, z, 4.6, 3.9, 10, 40.5, 0.9, 0.5);
@@ -1046,19 +1107,26 @@ function treeLine(L: Lines, rand: () => number) {
   }
 }
 
-/** Survey "+" ticks on the grass every 50 m — a quiet ground plane and a speed cue. */
-function datumGrid(L: Lines) {
+/**
+ * Survey "+" ticks on the grass, ≈50 m apart — a quiet ground plane and a speed cue. The lattice sits half a
+ * cell off the taxi path (x = 0 and the stop points never fall on a row or column) and every tick is
+ * jittered a few meters, so rows of ticks never line up end-on into "ladders" along a line of sight.
+ */
+function datumGrid(L: Lines, rand: () => number) {
   const paved = (x: number, z: number) =>
     (Math.abs(x) < 24 && z < TWY_START + 20 && z > -965) ||
     (x > -25 && x < LEAD.r + 25 && z < LEAD.z0 + 20 && z > RWY.z - 20) ||
     (Math.abs(z - RWY.z) < 42 && x > RWY.x0 - 75 && x < RWY.x1 + 75) ||
     (Math.abs(z - RWY.z) < 20 && (x < RWY.x0 || x > RWY.x1) && x > RWY.x0 - 500 && x < RWY.x1 + 500) ||
     (x > RAMP.x0 - 15 && x < RAMP.x1 + 25 && z > RAMP.z0 - 15 && z < RAMP.z1 + 15) ||
-    (x > 330 && x < 900 && z > -460 && z < -150);
+    (x > 330 && x < 900 && z > -460 && z < -150) ||
+    (Math.abs(x - TOWER.x) < 34 && Math.abs(z - TOWER.z) < 30);
   const cx = 1460;
   const cz = -760;
-  for (let x = -1550; x <= 3900; x += 50) {
-    for (let z = -2900; z <= 1300; z += 50) {
+  for (let gx = -1525; gx <= 3900; gx += 50) {
+    for (let gz = -2875; gz <= 1300; gz += 50) {
+      const x = gx + (rand() * 2 - 1) * 4;
+      const z = gz + (rand() * 2 - 1) * 4;
       const e = ((x - cx) / 3200) ** 2 + ((z - cz) / 2450) ** 2;
       if (e > 1 || paved(x, z)) continue;
       L.seg([x - 1, 0, z], [x + 1, 0, z], 0.2).seg([x, 0, z - 1], [x, 0, z + 1], 0.2);
@@ -1075,8 +1143,8 @@ export function buildAirport(): SceneGeo {
   const T: TextItem[] = [];
   const rand = rng(0x4a4158); // "JAX"
 
-  taxiwayB(L, P, T);
-  runway(L, P, T);
+  taxiwayB(L, P, S, T);
+  runway(L, P, S, T);
   approachLights(L, P);
   ramp(L, P, S);
   hangar(L, S, P, H1);
@@ -1087,24 +1155,35 @@ export function buildAirport(): SceneGeo {
   radar(L, S, P);
   localizers(L);
   treeLine(L, rand);
-  datumGrid(L);
+  datumGrid(L, rng(0x67726964)); // "grid"
 
-  // 125th FW signage on hangar 1's door header / gable
+  // 125th FW lockup on hangar 1's gable, between the door header (14.4 m) and the clerestory band (its
+  // lower edge ≈ 20.5 m where the wordmark ends). Geist semibold caps are 0.71 em, centred on the text
+  // position; the wordmark's ink is 10.4 em wide, the sub-line's 15.2 em (the rule matches the sub-line).
   const zc1 = (H1.zs + H1.zn) / 2;
-  T.push({ text: "125TH FIGHTER WING", position: [H1.xf + 0.4, 19, zc1], rotationY: Math.PI / 2, height: 3 });
-  T.push({ text: "FLORIDA AIR NATIONAL GUARD", position: [H1.xf + 0.4, 15.9, zc1], rotationY: Math.PI / 2, height: 1.2, alpha: 0.82 });
-  L.seg([H1.xf + 0.06, 17.25, zc1 - 11], [H1.xf + 0.06, 17.25, zc1 + 11], 0.55);
+  const WM = { y: 18.42, h: 3.8, rule: 16.63, subY: 15.54, subH: 1.7 };
+  T.push({ text: "125TH FIGHTER WING", position: [H1.xf + 0.4, WM.y, zc1], rotationY: Math.PI / 2, height: WM.h });
+  T.push({ text: "FLORIDA AIR NATIONAL GUARD", position: [H1.xf + 0.4, WM.subY, zc1], rotationY: Math.PI / 2, height: WM.subH, alpha: 0.95 });
+  L.seg([H1.xf + 0.06, WM.rule, zc1 - 13], [H1.xf + 0.06, WM.rule, zc1 + 13], 0.55);
+  // Hangar 2 carries the unit's short form: in a phone's narrow side-window frame only hangar 1's north end
+  // and hangar 2 show, so the ramp still reads "125 FW" there. Narrow and centred on the gable.
+  const zc2 = (H2.zs + H2.zn) / 2;
+  T.push({ text: "125 FW", position: [H2.xf + 0.4, 17.75, zc2], rotationY: Math.PI / 2, height: 5 });
 
-  // taxiway B signs (face traffic coming from +z)
-  sign(L, T, "B", -17, -120);
-  sign(L, T, "B", -17, -560);
-  sign(L, T, "B ↑", 15.5, -880);
-  sign(L, T, "8-26 →", 20.3, -880);
+  // taxiway B signs (face traffic coming from +z); the direction signs are one two-panel array
+  sign(L, S, T, "B", -17, -120);
+  sign(L, S, T, "B", -17, -560);
+  const xArr = 15.5;
+  const [hwB] = signHalf("B ↑", 0.9);
+  const [hwR] = signHalf("8-26 →", 0.9);
+  sign(L, S, T, "B ↑", xArr, -880);
+  sign(L, S, T, "8-26 →", xArr + hwB + 0.04 + hwR, -880);
 
   const anchors: Record<string, Vec3> = {};
   SPOT_Z.forEach((z, i) => (anchors[`f15_${i + 1}`] = [SPOT_X, 0, z]));
   anchors.rampLook = [-200, 8, -450];
-  anchors.hangarSign = [H1.xf + 0.4, 19, zc1];
+  // just past "WING" (ink ends 5.18 em north of centre) so the popup's reticle never sits on the letters
+  anchors.hangarSign = [H1.xf + 0.4, WM.y, zc1 - 5.18 * WM.h - 7];
   anchors.holdShort = [0, 0, HOLD_Z];
   anchors.lineup = [LEAD.r, 0, RWY.z];
   anchors.rotate = [760, 0, RWY.z];

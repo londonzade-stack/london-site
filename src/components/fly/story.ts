@@ -214,8 +214,8 @@ export const BLACK: Track = [
   [0.897, 1, "in"],
   [0.905, 1],
   [0.924, 0, "out"],
-  [0.982, 0],
-  [0.994, 1, "in"],
+  [0.988, 0],
+  [0.997, 1, "in"],
 ];
 /** Turbulence. */
 export const SHAKE: Track = [
@@ -233,14 +233,17 @@ export const DOOR: Track = [
   [0.656, 1],
   [0.672, 0],
 ];
-/** Jumpers leave the door between these points. */
-export const JUMPERS = [0.608, 0.616, 0.624];
-/** Pull out of the cockpit to the exterior shot (0 → 1), then the jet banks away. */
+/** Each jumper lets go of the strut at these points… */
+export const JUMPERS = [0.606, 0.614, 0.622];
+/** …and falls in seconds of story time per unit of p (so one jumper crosses the door view in ~0.01 p). */
+export const JUMP_K = 150;
+/** Pull back out of the cockpit to a chase view from behind (0 → 1)… */
 export const EXTERIOR: Track = [
-  [0.95, 0],
-  [0.964, 1],
+  [0.957, 0],
+  [0.972, 1],
 ];
-export const JET_EXIT: [number, number] = [0.966, 0.988];
+/** …then it rolls into a steep left bank and peels off out of frame. */
+export const JET_EXIT: [number, number] = [0.972, 0.994];
 
 /* ------------------------------------------------------------------ instruments & HUD */
 
@@ -325,12 +328,12 @@ export const POPUPS: Popup[] = [
   { id: "kjax", p0: 0.034, p1: 0.13, place: "top" },
   { id: "fw125", p0: 0.18, p1: 0.252, place: "right", anchor: { zone: "A", at: [-250, 16, -365], name: "hangarSign" } },
   { id: "takeoff", p0: 0.357, p1: 0.41, place: "top" },
-  { id: "amelia", p0: 0.6, p1: 0.654, place: "right" },
+  { id: "amelia", p0: 0.6, p1: 0.654, place: "left" }, // jumpers fall aft, i.e. screen-right in the door view
   { id: "zade", p0: 0.712, p1: 0.765, place: "left" },
   { id: "wheelsup", p0: 0.797, p1: 0.828, place: "top" },
   { id: "furlough", p0: 0.85, p1: 0.889, place: "center" },
-  { id: "slate", p0: 0.936, p1: 0.952, place: "left" },
-  { id: "end", p0: 0.993, p1: 2, place: "center" },
+  { id: "slate", p0: 0.934, p1: 0.958, place: "left" },
+  { id: "end", p0: 0.995, p1: 2, place: "center" },
 ];
 
 /** Big transformation titles show from the start of the scan until a little after it. */

@@ -3,19 +3,30 @@
  *
  * Built from the shared kit in ../art/svg plus a few local helpers in the same style.
  * Canvas 1920×1080, horizon ≈ y 430, vanishing point (960, 430). Layout (x ranges):
- *   0–194        left side window — left nacelle on the wing + 3-blade prop (desktop only)
- *   216–1290     left windshield pane        1260–1324  centre post, leaning right (wet compass on top)
- *   1288–1734    right windshield pane       1726–1920  right side window — right nacelle
- *   glareshield  glass line y≈557 (centre) … 587 (edges), lip y≈611 … 651, annunciator strip on the post
+ *   0–238        left side window — left nacelle on the wing, hub ≈ (152, 486), cowl crown on the horizon
+ *   260–1290     left windshield pane        1260–1324  centre post, leaning right (wet compass on top)
+ *   1288–1690    right windshield pane       1682–1920  right side window — right nacelle, hub ≈ (1764, 486)
+ *                (spinners stay on screen down to ~1.5:1 viewports under xMidYMax slice)
+ *   glareshield  glass line y≈557 (centre) … 587 (edges), lip y≈611 … 651, annunciator strip on the post;
+ *                its right end is filled so it hides the right side window's lower corner
  *   panel        x 240–1800: Hobbs + ice protection x≈304, small gauges x≈412, RMI/clock x≈556,
  *                six-pack x 646–1154 (rows y 704 / 872), engine column (MAP/RPM/FF) x≈1232,
- *                MFD + engine monitor x 1316–1516, quadrant/pedestal x 1304–1520, gear x≈1124,
- *                flaps x≈1560, copilot cabin gauges x≈1612, pressurisation controller x≈1732
- *   yokes        pilot hub (900, 1032), copilot hub (1800, 1050) — both data-part="yoke"
+ *                MFD + engine monitor x 1316–1516, quadrant/pedestal x 1304–1510, gear x≈1124,
+ *                placard x≈679 y≈1004; right panel x 1552–1788: avionics stack (audio, 2× NAV/COM,
+ *                XPDR, autopilot) y 666–848 over the pressurisation cluster y 856–980; flaps x≈1560
+ *   yokes        pilot hub (900, 1032), copilot hub (1772, 1062) — both data-part="yoke"
+ *   Phones (x≈360…1560) see the six-pack, engine column, MFD and the six-lever quadrant.
+ * Live hooks (engine: deg = data-from + (data-to − data-from) · norm):
+ *   asi −184.1…61.4 (norm = IAS/200 on the 40–260 kt dial) · alt / alt2 0…360 · vsi −260…80
+ *   hdg 0…−360 (HSI card and RMI card) · turn: TC aeroplane −30…30, ADI sky pointer 30…−30
+ *   man L −150.7…82 / R 3° lower (14 → 33 inHg from power 0 → 0.9) · rpm L −103.2…44.7 / R 2.8° lower
+ *   (700 → 2,080 RPM) · fuel flow is static (no engine key) · attitude data-ppd = ladder px/° ÷ 10
+ *   (the engine multiplies by 10; same convention as c172 and crj) · 2× prop · 2× yoke · 10 lamps.
  * Nacelles are a tiny 3-D model (metres from the pilot's eye) projected through a virtual
- * side-window camera, so the cowl, wing and prop disc stay in believable perspective.
+ * side-window camera, so the cowl, wing and prop disc stay in believable perspective; the prop is
+ * drawn first so the nearer cowl and wing hide the parts of the disc behind them.
  */
-import { svg, g, el, path, line, rect, circle, text, polar, arc, smoothPath, display, nd, annunciator, prop, knob } from "../art/svg";
+import { svg, g, el, path, line, rect, circle, text, polar, arc, smoothPath, display, nd, radio, prop, knob } from "../art/svg";
 import { rng } from "../geo";
 import type { CockpitArt } from "../types";
 
@@ -153,6 +164,8 @@ const WS = (x: number) => 557 + 30 * ((x - 1000) / 800) ** 2;
 const LIP = (x: number) => 611 + 40 * ((x - 1000) / 800) ** 2;
 /** Panel side edges. */
 const PL = 240, PR = 1800;
+/** Copilot's control-wheel hub (kept off the panel's right edge line). */
+const CO_YOKE: Pt = [1772, 1062];
 /** Interior vanishing point (straight ahead). */
 const VP: Pt = [960, 430];
 /**
@@ -208,6 +221,9 @@ function sideL(): Pt[] {
 // engine nacelles seen through the side windows (tiny 3-D projection → line art)
 // ---------------------------------------------------------------------------------------------
 
+/** Nacelle placement offsets (px) relative to the original framing: inboard and down. */
+const NDX = 50, NDY = 82;
+
 function nacelle(right: boolean, uid: string): string {
   const D = Math.PI / 180;
   const yaw = -66 * D, pitch = -18 * D, F = 320;
@@ -227,7 +243,9 @@ function nacelle(right: boolean, uid: string): string {
   const hub: V3 = [AX, AY, ZP];
   const h0 = proj(hub);
   const s = right ? 0.86 : 1;
-  const tgt: Pt = right ? [1920 - 106, 410] : [102, 404];
+  // hub on screen: low enough that the cowl crown sits on the y≈430 horizon (low wing), and inboard
+  // enough that the spinners survive a 16:10 / 3:2 crop
+  const tgt: Pt = right ? [1920 - 106 - NDX, 404 + NDY] : [102 + NDX, 404 + NDY];
   const T = (p: V3): Pt => {
     const [x, y] = proj(p);
     const X = (x - h0[0]) * s, Y = (y - h0[1]) * s;
@@ -267,6 +285,28 @@ function nacelle(right: boolean, uid: string): string {
 
   const out: string[] = [];
 
+  // propeller first: its plane (z = ZP) is the farthest thing from the eye, so the cowl (z < ZP) and
+  // the wing hide whatever part of the disc and blades they overlap. Blades spin on data-part="prop".
+  {
+    const disc = ring(ZP, 0.96, 72).map(T);
+    const xs = disc.map((p) => p[0]), ys = disc.map((p) => p[1]);
+    const rx = (Math.max(...xs) - Math.min(...xs)) / 2, ry = (Math.max(...ys) - Math.min(...ys)) / 2;
+    const hc = T(hub);
+    const clip = `c421-prop-${uid}`;
+    out.push(el("clipPath", { id: clip }, el("ellipse", { cx: q1(hc[0]), cy: q1(hc[1]), rx: q1(rx + 3), ry: q1(ry + 3) })));
+    out.push(g({ "clip-path": `url(#${clip})` }, prop(q1(hc[0]), q1(hc[1]), q1(rx), q1(ry), 3)));
+    // spinner over the blade roots; its base disappears into the cowl drawn next
+    const sp: Pt[] = [];
+    for (let k = 0; k <= 10; k++) {
+      const t = k / 10;
+      const z = Z(0.03) + t * 0.46;
+      const rad = 0.22 * Math.pow(Math.max(0, 1 - Math.pow(t, 1.7)), 0.62);
+      for (const p of ring(z, Math.max(rad, 0.004), 36)) sp.push(T(p));
+    }
+    out.push(path(pd(hull(sp), true), "f s"));
+    for (const r of runs(ring(Z(0.07), 0.215, 48), facing)) out.push(path(pd(r), "s1"));
+  }
+
   // wing: the outboard panel sits behind the nacelle, the inboard panel in front of its lower half
   const line3 = (a: V3, b: V3, cls: string) => {
     const pts: V3[] = [];
@@ -293,8 +333,6 @@ function nacelle(right: boolean, uid: string): string {
     inboard.push(...line3([xf + 0.05, wingY(xf) + 0.03, ZLE - 0.26], [-0.3, wingY(-0.3) + 0.03, ZLE - 0.26], "s1"));
     for (const x of [-1.25, -0.85]) inboard.push(...line3([x, wingY(x), ZLE - 0.02], [x, wingY(x) + 0.05, ZLE - 1.8], "s1 dim"));
     inboard.push(...line3([xf + 0.1, wingY(xf) + 0.04, ZLE - 0.9], [-0.3, wingY(-0.3) + 0.04, ZLE - 0.9], "s1 dim"));
-    const cap = ring(0, 0.07, 24).map(([x, , z]) => [x + 1.18, wingY(x + 1.18) + 0.05, z + ZLE - 0.55] as V3);
-    inboard.push(path(pd(cap.filter(near).map(T), true), "s1"));
   }
 
   // nacelle body: convex hull of the exposed cowl rings
@@ -333,26 +371,6 @@ function nacelle(right: boolean, uid: string): string {
   }
   out.push(path(louv, "s1"));
   out.push(...inboard);
-
-  // propeller: disc = projected prop circle; blades spin on data-part="prop" (clipped to the disc)
-  const disc = ring(ZP, 0.96, 72).map(T);
-  const xs = disc.map((p) => p[0]), ys = disc.map((p) => p[1]);
-  const rx = (Math.max(...xs) - Math.min(...xs)) / 2, ry = (Math.max(...ys) - Math.min(...ys)) / 2;
-  const hc = T(hub);
-  const clip = `c421-prop-${uid}`;
-  out.push(el("clipPath", { id: clip }, el("ellipse", { cx: q1(hc[0]), cy: q1(hc[1]), rx: q1(rx + 3), ry: q1(ry + 3) })));
-  out.push(g({ "clip-path": `url(#${clip})` }, prop(q1(hc[0]), q1(hc[1]), q1(rx), q1(ry), 3)));
-
-  // spinner on top
-  const sp: Pt[] = [];
-  for (let k = 0; k <= 10; k++) {
-    const t = k / 10;
-    const z = Z(0.03) + t * 0.46;
-    const rad = 0.22 * Math.pow(Math.max(0, 1 - Math.pow(t, 1.7)), 0.62);
-    for (const p of ring(z, Math.max(rad, 0.004), 36)) sp.push(T(p));
-  }
-  out.push(path(pd(hull(sp), true), "f s"));
-  for (const r of runs(ring(Z(0.07), 0.215, 48), facing)) out.push(path(pd(r), "s1"));
   return g({}, ...out);
 }
 
@@ -432,10 +450,13 @@ function dial(o: DialOpts): string {
   return parts.join("");
 }
 
-type NeedleKind = "lance" | "slim" | "broad" | "open";
+type NeedleKind = "lance" | "slim" | "broad" | "open" | "ten";
 
-/** Needle drawn pointing up, rotated to `deg` — the engine re-rotates it about (cx, cy). */
-function needle(name: string | null, cx: number, cy: number, len: number, deg: number, kind: NeedleKind = "lance") {
+/**
+ * Needle drawn pointing up, rotated to `deg`. A named needle is live: the engine re-rotates it about
+ * (cx, cy) to sweep[0] + (sweep[1] − sweep[0]) · norm, so every live needle carries its own sweep.
+ */
+function needle(name: string | null, cx: number, cy: number, len: number, deg: number, kind: NeedleKind = "lance", sweep: [number, number] = [-135, 135]) {
   let d: string;
   const x = cx, y = cy;
   if (kind === "lance")
@@ -444,10 +465,15 @@ function needle(name: string | null, cx: number, cy: number, len: number, deg: n
     d = `M${q1(x - 2)} ${q1(y + len * 0.16)}L${q1(x - 2.6)} ${q1(y)}L${q1(x - 1)} ${q1(y - len * 0.86)}L${q1(x)} ${q1(y - len)}L${q1(x + 1)} ${q1(y - len * 0.86)}L${q1(x + 2.6)} ${q1(y)}L${q1(x + 2)} ${q1(y + len * 0.16)}Z`;
   else if (kind === "broad")
     d = `M${q1(x - 6)} ${q1(y + 9)}L${q1(x - 5.5)} ${q1(y - len * 0.72)}L${q1(x)} ${q1(y - len)}L${q1(x + 5.5)} ${q1(y - len * 0.72)}L${q1(x + 6)} ${q1(y + 9)}Z`;
-  else
+  else if (kind === "ten") {
+    // altimeter 10,000-ft pointer: a small inverted triangle riding the tick ring (on its clear disc),
+    // so it never crosses the numerals or the Kollsman window
+    const rot = `rotate(${q1(deg)} ${q1(cx)} ${q1(cy)})`;
+    return g({ transform: rot }, path(`M${q1(x)} ${q1(y - len + 13)}L${q1(x - 5.5)} ${q1(y - len)}H${q1(x + 5.5)}Z`, "f s"));
+  } else
     d = `M${q1(x - 1.5)} ${q1(y + 8)}L${q1(x - 1.5)} ${q1(y - len * 0.66)}L${q1(x - 6)} ${q1(y - len * 0.66)}L${q1(x)} ${q1(y - len)}L${q1(x + 6)} ${q1(y - len * 0.66)}L${q1(x + 1.5)} ${q1(y - len * 0.66)}L${q1(x + 1.5)} ${q1(y + 8)}Z`;
   const a = name
-    ? { "data-needle": name, "data-cx": q1(cx), "data-cy": q1(cy), transform: `rotate(${q1(deg)} ${q1(cx)} ${q1(cy)})` }
+    ? { "data-needle": name, "data-cx": q1(cx), "data-cy": q1(cy), "data-from": q1(sweep[0]), "data-to": q1(sweep[1]), transform: `rotate(${q1(deg)} ${q1(cx)} ${q1(cy)})` }
     : { transform: `rotate(${q1(deg)} ${q1(cx)} ${q1(cy)})` };
   return g(a, path(d, "f s"));
 }
@@ -473,13 +499,16 @@ function asi(cx: number, cy: number, r: number) {
   return [
     dial({
       cx, cy, r, minor: 44, major: 4,
-      labels: [40, 80, 120, 160, 200, 240].map((k) => [v(k), String(k)] as [number, string]),
+      labels: [40, 80, 120, 160, 200].map((k) => [v(k), String(k)] as [number, string]),
       lr: r - 29, ls: 13,
       arcs: [[v(92), v(202), r - 5.5, "s3"], [v(82), v(176), r - 15, "s"], [v(202), v(237), r - 3.5, "s1"], [v(202), v(237), r - 8, "s1"]],
-      radials: [[v(237), r - 24, r - 1, "s3"], [v(80), r - 22, r - 1, "s"], [v(111), r - 26, r - 1, "s"]],
-      cap: ["AIRSPEED", "KNOTS"], capY: r * 0.34,
+      radials: [[v(237), r - 17, r - 1, "s3"], [v(80), r - 22, r - 1, "s"], [v(111), r - 26, r - 1, "s"]],
+      cap: ["AIRSPEED", "KNOTS"], capY: r * 0.26,
     }),
-    needle("asi", cx, cy, r - 11, v(172)),
+    // "240" sits a little further in, clear of the Vne radial
+    text(...polar(cx, cy, r - 33, v(240)), "240", { size: 13, cls: "tm" }),
+    // engine: norm = IAS / 200 for pistons → sweep spans v(0 kt)…v(200 kt) on this 40–260 kt dial
+    needle("asi", cx, cy, r - 11, v(190), "lance", [v(0), v(200)]),
     hubCap(cx, cy),
   ].join("");
 }
@@ -499,14 +528,20 @@ function adi(cx: number, cy: number, r: number) {
     const t = Math.tan((a * Math.PI) / 180);
     fan += `M${q1(cx + t * r * 0.08)} ${q1(y0)}L${q1(cx + t * (y1 - cy))} ${q1(y1)}`;
   }
+  // The engine shifts this group by pitch · ppd · 10 px, so ppd = k / 10 puts 1° of pitch on 1° of
+  // ladder (same convention as c172 0.17 and crj K/10).
   const horizon = g(
-    { "data-part": "attitude", "data-cx": cx, "data-cy": cy },
+    { "data-part": "attitude", "data-cx": cx, "data-cy": cy, "data-ppd": +(k / 10).toFixed(3) },
     rect(cx - r * 2.2, cy - r * 2.2, r * 4.4, r * 2.2, "face"),
     rect(cx - r * 2.2, cy, r * 4.4, r * 2.2, "scr"),
     path(fan, "s1"),
     path(ladder, "s1"),
     line(cx - r * 2.2, cy, cx + r * 2.2, cy, "s"),
     ...[-10, 10, -20, 20].map((p) => text(cx - r * 0.42, cy - p * k, String(Math.abs(p)), { size: 9, cls: "tm dim" })),
+  );
+  // sky pointer: rolls with the horizon but ignores pitch, so it rides its own "turn" needle
+  const sky = g(
+    { "data-needle": "turn", "data-cx": cx, "data-cy": cy, "data-from": 30, "data-to": -30, transform: `rotate(0 ${cx} ${cy})` },
     path(`M${q1(cx)} ${q1(cy - r + 15)}l-7 12h14z`, "f s"),
   );
   let bank = "";
@@ -523,6 +558,7 @@ function adi(cx: number, cy: number, r: number) {
     g({ "clip-path": `url(#${id})` }, circle(cx, cy, r, "face"), horizon),
     circle(cx, cy, r, "s1"),
     path(bank, "s"),
+    sky,
     path(`M${q1(cx)} ${q1(cy - r + 2)}l-6 -0.5l6 11l6 -11z`, "f s"),
     // fixed miniature aeroplane + its support
     path(`M${q1(cx)} ${q1(cy + r * 0.12)}V${q1(cy + r - 6)}`, "s1"),
@@ -543,11 +579,12 @@ function altimeter(cx: number, cy: number, r: number) {
     }),
     rect(cx + r * 0.2, cy - 9, r * 0.52, 18, "scr s1", 2),
     text(cx + r * 0.46, cy, "29.92", { size: 10, cls: "tm" }),
+    // low-altitude flag window: blank (the striped flag only shows below 10,000 ft)
     rect(cx - r * 0.66, cy - 7, r * 0.34, 14, "scr s1", 2),
-    path(`M${q1(cx - r * 0.66)} ${q1(cy + 7)}l8 -14M${q1(cx - r * 0.56)} ${q1(cy + 7)}l8 -14M${q1(cx - r * 0.46)} ${q1(cy + 7)}l8 -14`, "s1"),
-    needle(null, cx, cy, r * 0.56, 126, "broad"),
-    needle(null, cx, cy, r - 4, 13, "open"),
-    needle("alt", cx, cy, r - 10, 198),
+    // pointers as at FL208 mid-leg: 10,000 ft (static, the engine has no key for it) · 1,000 ft (alt2) · 100 ft (alt)
+    needle(null, cx, cy, r - 3, 79, "ten"),
+    needle("alt2", cx, cy, r * 0.56, 31, "broad", [0, 360]),
+    needle("alt", cx, cy, r - 10, 308, "lance", [0, 360]),
     hubCap(cx, cy),
     cornerKnob(cx, cy, 225, r + 17, 10, "BARO"),
   ].join("");
@@ -563,10 +600,13 @@ function turnCoord(cx: number, cy: number, r: number) {
     text(cx, cy - r * 0.5, "TURN COORDINATOR", { size: 7.5, cls: "tm dim" }),
     text(cx, cy + r * 0.3, "2 MIN", { size: 8, cls: "tm dim" }),
     text(cx, cy - r * 0.34, "D.C. ELEC", { size: 6.5, cls: "tm dim" }),
-    // aeroplane, rear view
-    path(`M${q1(cx - r * 0.66)} ${q1(cy)}H${q1(cx - 9)}M${q1(cx + 9)} ${q1(cy)}H${q1(cx + r * 0.66)}`, "s3"),
-    circle(cx, cy, 8, "f s"),
-    path(`M${q1(cx)} ${q1(cy - 8)}V${q1(cy - 21)}M${q1(cx - 11)} ${q1(cy - 13)}H${q1(cx + 11)}`, "s"),
+    // aeroplane, rear view — banks with the aircraft (engine "turn": ±30° roll → ±30°)
+    g(
+      { "data-needle": "turn", "data-cx": cx, "data-cy": cy, "data-from": -30, "data-to": 30, transform: `rotate(0 ${cx} ${cy})` },
+      path(`M${q1(cx - r * 0.66)} ${q1(cy)}H${q1(cx - 9)}M${q1(cx + 9)} ${q1(cy)}H${q1(cx + r * 0.66)}`, "s3"),
+      circle(cx, cy, 8, "f s"),
+      path(`M${q1(cx)} ${q1(cy - 8)}V${q1(cy - 21)}M${q1(cx - 11)} ${q1(cy - 13)}H${q1(cx + 11)}`, "s"),
+    ),
     // inclinometer
     path(arc(cx, tube, tr + 7, ta0, ta1), "s1"),
     path(arc(cx, tube, tr - 7, ta0, ta1), "s1"),
@@ -576,7 +616,8 @@ function turnCoord(cx: number, cy: number, r: number) {
   ].join("");
 }
 
-function hsi(cx: number, cy: number, r: number, hdg = 80, crs = 74) {
+/** HSI: the card turns with heading (engine "hdg": 0…−360); bug and course are set for the inland leg. */
+function hsi(cx: number, cy: number, r: number, hdg = 345, crs = 324, bug = 320) {
   const cr = r - 4;
   let minor = "", major = "";
   for (let d = 0; d < 360; d += 5) {
@@ -589,7 +630,7 @@ function hsi(cx: number, cy: number, r: number, hdg = 80, crs = 74) {
   }
   const names = ["N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33"];
   const card = g(
-    { "data-needle": "hdg", "data-cx": cx, "data-cy": cy, transform: `rotate(${-hdg} ${cx} ${cy})` },
+    { "data-needle": "hdg", "data-cx": cx, "data-cy": cy, "data-from": 0, "data-to": -360, transform: `rotate(${-hdg} ${cx} ${cy})` },
     path(minor, "s1"),
     path(major, "s"),
     ...names.map((nm, i) => {
@@ -597,7 +638,7 @@ function hsi(cx: number, cy: number, r: number, hdg = 80, crs = 74) {
       return text(x, y, nm, { size: nm.length > 1 ? 11 : 13, cls: "tm", a: { transform: `rotate(${i * 30} ${q1(x)} ${q1(y)})` } });
     }),
     // heading bug on the card ring
-    path(`M${q1(polar(cx, cy, cr + 1, hdg - 4)[0])} ${q1(polar(cx, cy, cr + 1, hdg - 4)[1])}L${q1(polar(cx, cy, cr - 6, hdg - 4)[0])} ${q1(polar(cx, cy, cr - 6, hdg - 4)[1])}L${q1(polar(cx, cy, cr - 6, hdg + 4)[0])} ${q1(polar(cx, cy, cr - 6, hdg + 4)[1])}L${q1(polar(cx, cy, cr + 1, hdg + 4)[0])} ${q1(polar(cx, cy, cr + 1, hdg + 4)[1])}`, "s"),
+    path(`M${q1(polar(cx, cy, cr + 1, bug - 4)[0])} ${q1(polar(cx, cy, cr + 1, bug - 4)[1])}L${q1(polar(cx, cy, cr - 6, bug - 4)[0])} ${q1(polar(cx, cy, cr - 6, bug - 4)[1])}L${q1(polar(cx, cy, cr - 6, bug + 4)[0])} ${q1(polar(cx, cy, cr - 6, bug + 4)[1])}L${q1(polar(cx, cy, cr + 1, bug + 4)[0])} ${q1(polar(cx, cy, cr + 1, bug + 4)[1])}`, "s"),
     // course pointer, CDI and dots (rotate with the card)
     g(
       { transform: `rotate(${crs} ${cx} ${cy})` },
@@ -641,41 +682,60 @@ function vsiGauge(cx: number, cy: number, r: number) {
     }),
     text(cx - r * 0.3, cy - r * 0.16, "UP", { size: 8, cls: "tm dim" }),
     text(cx - r * 0.3, cy + r * 0.16, "DN", { size: 8, cls: "tm dim" }),
-    needle("vsi", cx, cy, r - 11, v(0)),
+    // engine: norm 0…1 = −2000…+2000 fpm
+    needle("vsi", cx, cy, r - 11, v(1300), "lance", [v(-2000), v(2000)]),
     hubCap(cx, cy),
   ].join("");
 }
 
-/** Dual-needle engine gauge (left and right engine share one dial). */
+/**
+ * Dual-needle engine gauge (left and right engine share one dial). With `live`, both needles carry
+ * data-needle and a linear sweep through two calibration points — engine norm n0 → dial value v0
+ * (power 0) and n1 → v1 (cruise power) — and the R needle sweeps `split`° lower so the pair never merges.
+ */
 function twinGauge(o: {
   cx: number; cy: number; r: number; name: string; min: number; max: number;
   labels: number[]; minor: number; major: number; green: [number, number]; red: number; cap: string[]; vals: [number, number];
+  live?: { n0: number; v0: number; n1: number; v1: number; split: number };
 }) {
   const { cx, cy, r } = o;
   const v = (x: number) => -135 + ((x - o.min) / (o.max - o.min)) * 270;
+  let swL: [number, number] = [-135, 135], swR = swL;
+  if (o.live) {
+    const { n0, v0, n1, v1, split } = o.live;
+    const per = (v(v1) - v(v0)) / (n1 - n0); // gauge degrees per unit of norm
+    const from = v(v0) - n0 * per;
+    swL = [from, from + per];
+    swR = [from - split, from + per - split];
+  }
+  const name = o.live ? o.name : null;
   return [
     dial({
       cx, cy, r, minor: o.minor, major: o.major, tick: [6, 11],
       labels: o.labels.map((l) => [v(l), String(l)] as [number, string]),
       lr: r - 23, ls: 11,
       arcs: [[v(o.green[0]), v(o.green[1]), r - 4.5, "s3"]],
-      radials: [[v(o.red), r - 17, r - 1, "s3"]],
+      radials: [[v(o.red), r - 12, r - 1, "s3"]],
       cap: o.cap, capY: r * 0.5, capS: 7,
     }),
     text(cx - r * 0.24, cy + r * 0.76, "L", { size: 7.5, cls: "tm dim" }),
     text(cx + r * 0.24, cy + r * 0.76, "R", { size: 7.5, cls: "tm dim" }),
-    needle(o.name, cx, cy, r - 13, v(o.vals[1]), "open"),
-    needle(o.name, cx, cy, r - 8, v(o.vals[0]), "slim"),
+    needle(name, cx, cy, r - 13, v(o.vals[1]), "open", swR),
+    needle(name, cx, cy, r - 8, v(o.vals[0]), "slim", swL),
     hubCap(cx, cy, 6),
   ].join("");
 }
 
-function smallGauge(cx: number, cy: number, r: number, labels: [number, string][], cap: string, val: number, from = -60, to = 60, twin = false) {
+/**
+ * Small static gauge; `val2` adds an open R needle. The end labels sit just past the ends of the
+ * scale arc and the caption below the pivot, so the needles stay clear of every label.
+ */
+function smallGauge(cx: number, cy: number, r: number, labels: [string, string, string], cap: string, val: number, from = -60, to = 60, val2?: number) {
   const parts = [
-    dial({ cx, cy: cy, r, from, to, minor: 12, major: 3, tick: [4, 8], labels, lr: r - 15, ls: 8, cap: [cap], capY: r * 0.42, capS: 6.5, skip: [45, 135, 225, 315] }),
+    dial({ cx, cy: cy, r, from, to, minor: 12, major: 3, tick: [4, 8], labels: [[from - 16, labels[0]], [(from + to) / 2, labels[1]], [to + 16, labels[2]]], lr: r - 13, ls: 7, cap: [cap], capY: r * 0.52, capS: 6.5, skip: [45, 135, 225, 315] }),
   ];
+  if (val2 !== undefined) parts.push(needle(null, cx, cy + r * 0.18, r * 0.7, val2, "open"));
   parts.push(needle(null, cx, cy + r * 0.18, r * 0.86, val, "slim"));
-  if (twin) parts.push(needle(null, cx, cy + r * 0.18, r * 0.7, val + 14, "open"));
   parts.push(circle(cx, cy + r * 0.18, 3.5, "f s"));
   return parts.join("");
 }
@@ -690,19 +750,24 @@ function rmi(cx: number, cy: number, r: number) {
     else t += `M${q1(x0)} ${q1(y0)}L${q1(x1)} ${q1(y1)}`;
   }
   const names = ["N", "3", "6", "E", "12", "15", "S", "21", "24", "W", "30", "33"];
+  // the card is slaved to the compass (engine "hdg": 0…−360); the pointers show magnetic bearings to
+  // the stations, so they ride on the card: VOR (double bar) back to JAX at 140°, ADF ahead at 318°
+  const hdg = 345;
   return [
     circle(cx, cy, r + 8, "f s"),
     circle(cx, cy, r + 3, "s1"),
     circle(cx, cy, r, "face s1"),
-    path(t, "s1"),
-    path(T, "s"),
-    ...names.map((nm, i) => {
-      const [x, y] = polar(cx, cy, r - 19, i * 30);
-      return text(x, y, nm, { size: 9, cls: "tm", a: { transform: `rotate(${i * 30} ${q1(x)} ${q1(y)})` } });
-    }),
-    // double-bar (VOR) and single-bar (ADF) pointers
-    g({ transform: `rotate(52 ${cx} ${cy})` }, path(`M${q1(cx - 3)} ${q1(cy + r - 12)}V${q1(cy - r + 22)}M${q1(cx + 3)} ${q1(cy + r - 12)}V${q1(cy - r + 22)}M${q1(cx - 8)} ${q1(cy - r + 24)}L${q1(cx)} ${q1(cy - r + 10)}L${q1(cx + 8)} ${q1(cy - r + 24)}`, "s")),
-    g({ transform: `rotate(-24 ${cx} ${cy})` }, path(`M${q1(cx)} ${q1(cy + r - 14)}V${q1(cy - r + 20)}M${q1(cx - 6)} ${q1(cy - r + 22)}L${q1(cx)} ${q1(cy - r + 12)}L${q1(cx + 6)} ${q1(cy - r + 22)}`, "s1")),
+    g(
+      { "data-needle": "hdg", "data-cx": cx, "data-cy": cy, "data-from": 0, "data-to": -360, transform: `rotate(${-hdg} ${cx} ${cy})` },
+      path(t, "s1"),
+      path(T, "s"),
+      ...names.map((nm, i) => {
+        const [x, y] = polar(cx, cy, r - 19, i * 30);
+        return text(x, y, nm, { size: 9, cls: "tm", a: { transform: `rotate(${i * 30} ${q1(x)} ${q1(y)})` } });
+      }),
+      g({ transform: `rotate(140 ${cx} ${cy})` }, path(`M${q1(cx - 3)} ${q1(cy + r - 12)}V${q1(cy - r + 22)}M${q1(cx + 3)} ${q1(cy + r - 12)}V${q1(cy - r + 22)}M${q1(cx - 8)} ${q1(cy - r + 24)}L${q1(cx)} ${q1(cy - r + 10)}L${q1(cx + 8)} ${q1(cy - r + 24)}`, "s")),
+      g({ transform: `rotate(318 ${cx} ${cy})` }, path(`M${q1(cx)} ${q1(cy + r - 14)}V${q1(cy - r + 20)}M${q1(cx - 6)} ${q1(cy - r + 22)}L${q1(cx)} ${q1(cy - r + 12)}L${q1(cx + 6)} ${q1(cy - r + 22)}`, "s1")),
+    ),
     path(`M${q1(cx)} ${q1(cy - r + 1)}l-5 -7h10z`, "f s"),
     hubCap(cx, cy, 5),
     text(cx, cy + r * 0.36, "RMI", { size: 8, cls: "tm dim" }),
@@ -744,7 +809,7 @@ function mfd() {
     text(x + w - 10, y + 27, "TAS 222", { size: 11, anchor: "end", cls: "tm" }),
     path(`M${x} ${y + 14}H${x + w}`, "s1"),
     text(x + 7, y + 7, "MAP", { size: 8.5, anchor: "start", cls: "tm" }),
-    text(x + w - 7, y + 7, "KJAX → KTPA", { size: 8, anchor: "end", cls: "tm dim" }),
+    text(x + w - 7, y + 7, "KJAX → KPDK", { size: 8, anchor: "end", cls: "tm dim" }),
     text(x + w * 0.8, y + h * 0.52, "CRG", { size: 7.5, cls: "tm dim" }),
     path(dot(x + w * 0.22, y + h * 0.6, 8) + dot(x + w * 0.22, y + h * 0.6, 2.5), "s1 dim"),
     text(x + w * 0.22, y + h * 0.6 + 15, "NIP", { size: 7, cls: "tm dim" }),
@@ -782,15 +847,23 @@ function engineMonitor() {
   return [rect(x - 10, y - 10, w + 20, h + 20, "f s", 6), display(x, y, w, h, parts.join(""))].join("");
 }
 
+/**
+ * Annunciator lamp: same markup and hooks as the kit's annunciator() (data-light, .lamp, .lamp-t) but
+ * with a legend size that leaves a clear margin inside the lamp.
+ */
+function lamp(x: number, y: number, w: number, h: number, label: string, light?: "caution" | "warning", size = 9) {
+  return g(light ? { "data-light": light } : {}, rect(x, y, w, h, "f s lamp", 4), text(x + w / 2, y + h / 2 + 0.5, label, { size, cls: "tm lamp-t" }));
+}
+
 function annunciatorStrip() {
-  const cx = 1268, w = 46, h = 20, gap = 4;
+  const cx = 1268, w = 52, h = 20, gap = 4;
   const x0 = cx - (6 * w + 5 * gap) / 2;
   const rows: [string, "caution" | "warning" | undefined][][] = [
     [["L ALT", "caution"], ["L FUEL", "caution"], ["L VAC", "caution"], ["R VAC", "caution"], ["R FUEL", "caution"], ["R ALT", "caution"]],
     [["DOOR", "warning"], ["CABIN", "warning"], ["HEATER", "caution"], ["DE-ICE", undefined], ["BATT", "caution"], ["WSHLD", undefined]],
   ];
   const parts = [rect(x0 - 40, 551, 6 * w + 5 * gap + 80, 60, "f s", 8), rect(x0 - 34, 556, 6 * w + 5 * gap + 68, 50, "s1", 6)];
-  rows.forEach((row, j) => row.forEach(([l, light], i) => parts.push(annunciator(x0 + i * (w + gap), 559 + j * (h + 4), w, h, l, light))));
+  rows.forEach((row, j) => row.forEach(([l, light], i) => parts.push(lamp(x0 + i * (w + gap), 559 + j * (h + 4), w, h, l, light))));
   parts.push(circle(x0 - 20, 581, 8, "f s"), circle(x0 - 20, 581, 4, "s1"), text(x0 - 20, 563, "TEST", { size: 6.5, cls: "tm dim" }));
   parts.push(circle(x0 + 6 * w + 5 * gap + 20, 581, 8, "f s"), line(x0 + 6 * w + 5 * gap + 20, 581, x0 + 6 * w + 5 * gap + 25, 575, "s"), text(x0 + 6 * w + 5 * gap + 20, 563, "DIM", { size: 6.5, cls: "tm dim" }));
   return parts.join("");
@@ -803,24 +876,25 @@ function annunciatorStrip() {
 /** Point pulled toward the vanishing point by k (0 = in place) — for faces receding from view. */
 const recede = (p: Pt, k: number): Pt => [p[0] + (VP[0] - p[0]) * k, p[1] + (VP[1] - p[1]) * k];
 
-function scallop(cx: number, cy: number, r: number, n = 12) {
+/** Scalloped (lobed) prop knob outline: `n` soft lobes, `depth` as a fraction of r. */
+function scallop(cx: number, cy: number, r: number, n = 12, depth = 0.11) {
   const pts: Pt[] = [];
-  for (let i = 0; i < n * 4; i++) {
-    const a = (i / (n * 4)) * Math.PI * 2;
-    const rr = r * (1 - 0.11 * Math.pow(Math.abs(Math.sin((a * n) / 2)), 1.4));
+  for (let i = 0; i < n * 8; i++) {
+    const a = (i / (n * 8)) * Math.PI * 2 - Math.PI / 2;
+    const rr = r * (1 - depth * (0.5 - 0.5 * Math.cos(a * n + Math.PI)));
     pts.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]);
   }
   return smoothPath(pts, true);
 }
 
-function crenel(cx: number, cy: number, r: number, n = 10) {
-  let d = "";
+/** Fluted mixture knob: plain round body with `n` fine flutes cut into its rim (like a coin edge). */
+function fluted(cx: number, cy: number, r: number, n = 18) {
+  let grooves = "";
   for (let i = 0; i < n; i++) {
-    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 0.5) / n) * Math.PI * 2, a2 = ((i + 1) / n) * Math.PI * 2;
-    const P = (a: number, rr: number) => `${q1(cx + Math.cos(a) * rr)} ${q1(cy + Math.sin(a) * rr)}`;
-    d += `${i ? "L" : "M"}${P(a0, r)}L${P(a1, r)}L${P(a1, r * 0.82)}L${P(a2, r * 0.82)}`;
+    const a = (i / n) * Math.PI * 2;
+    grooves += `M${q1(cx + Math.cos(a) * r * 0.74)} ${q1(cy + Math.sin(a) * r * 0.74)}L${q1(cx + Math.cos(a) * r * 0.97)} ${q1(cy + Math.sin(a) * r * 0.97)}`;
   }
-  return d + "Z";
+  return [circle(cx, cy, r, "f s"), path(grooves, "s1"), circle(cx, cy, r * 0.56, "s1"), circle(cx, cy, 1.6, "s1")].join("");
 }
 
 function quadrant() {
@@ -836,31 +910,37 @@ function quadrant() {
   const pb = recede([x0, 1080], k);
   parts.push(path(`M${x0} ${bot}L${q1(bl[0])} ${q1(bl[1])}L${q1(pb[0])} ${q1(pb[1])}L${x0} 1080Z`, "f s"));
   parts.push(path(`M${x0} ${bot}H${x1}V1080H${x0}Z`, "f s"));
-  // gate labels and slots
-  const xs = [1350, 1376, 1410, 1436, 1470, 1496];
-  const pos = [0.22, 0.24, 0.16, 0.16, 0.36, 0.38];
-  parts.push(text(1363, top + 13, "THROTTLE", { size: 6.5, cls: "tm dim" }));
-  parts.push(text(1423, top + 13, "PROP", { size: 6.5, cls: "tm dim" }));
-  parts.push(text(1483, top + 13, "MIXTURE", { size: 6.5, cls: "tm dim" }));
+  // gate labels and slots: three pairs (L/R) — throttles, props, mixtures — grouped with wider gaps
+  const xs = [1341, 1367, 1397, 1423, 1453, 1479];
+  const pos = [0.2, 0.22, 0.1, 0.1, 0.3, 0.32];
+  const mid = (i: number) => (xs[i] + xs[i + 1]) / 2 + (xs[i] - VP[0]) * 0.011;
+  parts.push(text(mid(0), top + 13, "THROTTLE", { size: 6.5, cls: "tm dim" }));
+  parts.push(text(mid(2), top + 13, "PROP", { size: 6.5, cls: "tm dim" }));
+  parts.push(text(mid(4), top + 13, "MIXTURE", { size: 6.5, cls: "tm dim" }));
   let slots = "", ticks = "";
   for (const x of xs) slots += `M${x - 2.5} ${top + 22}V${bot - 10}M${x + 2.5} ${top + 22}V${bot - 10}M${x - 2.5} ${bot - 10}h5M${x - 2.5} ${top + 22}h5`;
-  for (let i = 0; i <= 5; i++) {
-    const y = top + 24 + i * 11;
-    ticks += `M${x0 + 8} ${y}h5M${x1 - 13} ${y}h5`;
+  for (let i = 0; i <= 4; i++) {
+    const y = top + 24 + i * 7;
+    ticks += `M${x1 - 12} ${y}h4`;
   }
   parts.push(path(slots, "s1"), path(ticks, "s1"));
-  // levers protrude toward the pilot: knob sits below/right of its slot (perspective)
+  // levers protrude toward the pilot: knob sits below/right of its slot (perspective); r 11 knobs
+  // keep a clear gap inside each pair and stay on the quadrant face
+  const kr = 11;
   xs.forEach((x, i) => {
     const sy = top + 24 + (bot - top - 36) * pos[i];
-    const kx = x + (x - VP[0]) * 0.022, ky = sy + 34;
-    parts.push(path(`M${x - 2.6} ${q1(sy)}L${q1(kx - 3.4)} ${q1(ky)}M${x + 2.6} ${q1(sy)}L${q1(kx + 3.4)} ${q1(ky)}`, "s"));
+    const kx = x + (x - VP[0]) * 0.022, ky = sy + 28;
+    parts.push(path(`M${x - 2.4} ${q1(sy)}L${q1(kx - 3)} ${q1(ky)}M${x + 2.4} ${q1(sy)}L${q1(kx + 3)} ${q1(ky)}`, "s"));
     parts.push(rect(x - 4.5, sy - 3, 9, 6, "f s1", 1.5));
     if (i < 2) {
-      parts.push(rect(kx - 13.5, ky - 10, 27, 20, "f s", 5), path(`M${q1(kx - 8.5)} ${q1(ky - 3)}H${q1(kx + 8.5)}M${q1(kx - 8.5)} ${q1(ky + 3)}H${q1(kx + 8.5)}`, "s1"));
+      // throttles: flat-topped grip
+      parts.push(rect(kx - kr, ky - 8, kr * 2, 16, "f s", 4), path(`M${q1(kx - 6.5)} ${q1(ky - 2.5)}H${q1(kx + 6.5)}M${q1(kx - 6.5)} ${q1(ky + 2.5)}H${q1(kx + 6.5)}`, "s1"));
     } else if (i < 4) {
-      parts.push(path(scallop(kx, ky, 13.5), "f s"), circle(kx, ky, 5, "s1"));
+      // props: scalloped disc
+      parts.push(path(scallop(kx, ky, kr, 6, 0.16), "f s"), circle(kx, ky, kr * 0.42, "s1"));
     } else {
-      parts.push(path(crenel(kx, ky, 13.5), "f s"), circle(kx, ky, 5, "s1"));
+      // mixtures: fluted round knob
+      parts.push(fluted(kx, ky, kr));
     }
   });
   // pedestal front: cowl flaps, friction lock, rudder + aileron trim
@@ -876,7 +956,7 @@ function quadrant() {
   let kn = "";
   for (let y = 980; y <= 1076; y += 5) kn += `M${q1(wc[0] - 6)} ${y}h12`;
   parts.push(rect(wc[0] - 8, 972, 16, 112, "f s", 8), path(kn, "s1"));
-  parts.push(text(wc[0], 962, "TRIM", { size: 6, cls: "tm dim" }));
+  parts.push(text(wc[0] - 26, 1027, "TRIM", { size: 6, cls: "tm dim", a: { transform: `rotate(-90 ${q1(wc[0] - 26)} 1027)` } }));
   parts.push(path(`M${q1(wc[0] - 15)} 984V1070M${q1(wc[0] - 18)} 984h3M${q1(wc[0] - 18)} 1006h3M${q1(wc[0] - 18)} 1027h3M${q1(wc[0] - 18)} 1048h3M${q1(wc[0] - 18)} 1070h3`, "s1"));
   parts.push(path(`M${q1(wc[0] - 12)} 1021l-5 4l5 4z`, "f s1"));
   return parts.join("");
@@ -910,32 +990,164 @@ function flapSelector(x: number, y: number) {
   ].join("");
 }
 
-/** Cabin pressurisation controller: cabin-altitude dial, rate knob, dump switch. */
-function pressController(cx: number, cy: number) {
-  const r = 30;
+/**
+ * Pressurisation cluster (copilot side, under the radio stack): cabin altitude / differential gauge,
+ * cabin rate-of-climb gauge, and the controller (cabin-altitude selector, rate knob, dump switch).
+ * Values as at FL208: cabin ≈ 6,300 ft at 5.0 psi, cabin climbing gently, selector at 6,000 ft.
+ */
+function pressCluster(x: number, y: number, w: number, h: number) {
+  const parts: string[] = [rect(x, y, w, h, "f s", 7), rect(x + 5, y + 5, w - 10, h - 10, "s1", 5)];
+  parts.push(text(x + w / 2, y + 14, "CABIN PRESSURIZATION", { size: 6, cls: "tm dim" }));
+  const gy = y + 62;
+  // cabin altitude, 0–30 ×1000 ft
+  const ax = x + 47, ar = 28;
+  const va = (k: number) => -135 + k * 9;
+  parts.push(
+    dial({ cx: ax, cy: gy, r: ar, minor: 30, major: 10, tick: [3.5, 7], labels: [[va(0), "0"], [va(10), "10"], [va(20), "20"], [va(30), "30"]], lr: ar - 12.5, ls: 6.5, skip: [45, 135, 225, 315] }),
+    text(ax, gy + 47, "CABIN ALT ×1000", { size: 4.6, cls: "tm dim" }),
+    needle(null, ax, gy, ar - 4, va(6.3), "slim"),
+    hubCap(ax, gy, 3.5),
+  );
+  // cabin rate of climb: scale on the left half (zero index at 9 o'clock), caption on the free right half
+  const rx = x + 121, rr = 24;
+  parts.push(
+    dial({ cx: rx, cy: gy, r: rr, from: -170, to: -10, minor: 16, major: 4, tick: [3.5, 7], labels: [[-150, "−"], [-30, "+"]], lr: rr - 12, ls: 7, radials: [[-90, rr - 10, rr - 1, "s"]], skip: [45, 135, 225, 315] }),
+    text(rx + rr * 0.42, gy - 4, "CABIN", { size: 4.4, cls: "tm dim" }),
+    text(rx + rr * 0.42, gy + 4, "RATE", { size: 4.4, cls: "tm dim" }),
+    text(rx, gy + 47, "FT/MIN ×1000", { size: 4.6, cls: "tm dim" }),
+    needle(null, rx, gy, rr - 4, -78, "slim"),
+    hubCap(rx, gy, 3),
+  );
+  // controller: selector ring (0–16 ×1000 ft cabin altitude) round a knob set to 6,000 ft
+  const cx = x + 191, cy = gy - 6, r = 18;
+  const vc = (k: number) => -140 + (k / 16) * 280;
   let t = "";
-  for (let i = 0; i <= 20; i++) {
-    const d = -140 + (280 * i) / 20;
-    const [x0, y0] = polar(cx, cy, r - (i % 5 === 0 ? 9 : 5), d);
-    const [x1, y1] = polar(cx, cy, r - 2, d);
+  for (let k = 0; k <= 16; k++) {
+    const [x0, y0] = polar(cx, cy, r + (k % 4 === 0 ? 5 : 3), vc(k));
+    const [x1, y1] = polar(cx, cy, r + 0.5, vc(k));
     t += `M${q1(x0)} ${q1(y0)}L${q1(x1)} ${q1(y1)}`;
   }
-  return [
-    rect(cx - 46, cy - 62, 92, 150, "f s", 8),
-    rect(cx - 41, cy - 57, 82, 140, "s1", 6),
-    text(cx, cy - 46, "CABIN PRESS", { size: 6.5, cls: "tm dim" }),
-    circle(cx, cy, r + 6, "f s"),
-    circle(cx, cy, r, "face s1"),
+  parts.push(
+    circle(cx, cy, r + 14, "f s"),
     path(t, "s1"),
-    ...([[-140, "0"], [0, "8"], [140, "16"]] as [number, string][]).map(([d, l]) => text(...polar(cx, cy, r - 16, d), l, { size: 7.5, cls: "tm" })),
-    needle(null, cx, cy, r - 5, 34, "slim"),
-    hubCap(cx, cy, 4.5),
-    knob(cx - 18, cy + 56, 10, 40),
-    text(cx - 18, cy + 74, "RATE", { size: 6, cls: "tm dim" }),
-    rect(cx + 10, cy + 44, 16, 24, "s1", 3),
-    line(cx + 18, cy + 56, cx + 23, cy + 47, "s"),
-    text(cx + 18, cy + 76, "DUMP", { size: 6, cls: "tm dim" }),
+    ...([[0, "0"], [8, "8"], [16, "16"]] as [number, string][]).map(([k, l]) => text(...polar(cx, cy, r + 10, vc(k)), l, { size: 5, cls: "tm dim" })),
+    circle(cx, cy, r - 3, "f s"),
+    path(scallop(cx, cy, r - 7, 10, 0.1), "s1"),
+    line(...polar(cx, cy, r - 6, vc(6)), ...polar(cx, cy, r - 1, vc(6)), "s3"),
+    knob(cx - 15, cy + 40, 5.5, 40),
+    text(cx - 15, gy + 47, "RATE", { size: 4.6, cls: "tm dim" }),
+    rect(cx + 9, cy + 33, 11, 14, "s1", 3),
+    line(cx + 14.5, cy + 40, cx + 18, cy + 35, "s"),
+    text(cx + 14.5, gy + 47, "DUMP", { size: 4.6, cls: "tm dim" }),
+  );
+  return parts.join("");
+}
+
+// ---------------------------------------------------------------------------------------------
+// avionics stack (right panel): audio, two NAV/COMs, transponder, autopilot
+// ---------------------------------------------------------------------------------------------
+
+/** Concentric frequency knob. */
+function knob2(cx: number, cy: number, r: number) {
+  return [circle(cx, cy, r, "f s"), circle(cx, cy, r * 0.58, "f s1"), line(cx, cy, ...polar(cx, cy, r * 0.5, -25), "s1")].join("");
+}
+
+/** Stack unit: bezel plus a tiny legend in the top-left corner. */
+function unitBox(x: number, y: number, w: number, h: number, label: string) {
+  return rect(x, y, w, h, "f s", 4) + text(x + 7, y + 5.5, label, { size: 4.6, cls: "tm dim", anchor: "start" });
+}
+
+function audioPanel(x: number, y: number, w: number, h: number) {
+  const parts = [unitBox(x, y, w, h, "AUDIO")];
+  // marker beacon lamps
+  let mk = "";
+  ["O", "M", "I"].forEach((l, i) => {
+    mk += dot(x + 14 + i * 12, y + h / 2 + 3, 4.3);
+    parts.push(text(x + 14 + i * 12, y + h / 2 + 3.3, l, { size: 4.4, cls: "tm dim" }));
+  });
+  parts.push(path(mk, "s1"));
+  // selector buttons (selected: COM1 + NAV1 lit bars)
+  const keys = ["COM1", "COM2", "NAV1", "NAV2", "ADF", "DME", "MKR"];
+  let caps = "", lit = "";
+  keys.forEach((k, i) => {
+    const bx = x + 54 + i * 21;
+    caps += `M${bx} ${y + 7}h17v10h-17z`;
+    parts.push(text(bx + 8.5, y + 12.3, k, { size: 4.3, cls: "tm dim" }));
+    if (i === 0 || i === 2) lit += `M${bx + 4} ${y + 21}h9`;
+  });
+  parts.push(path(caps, "s1"), path(lit, "s"));
+  parts.push(knob2(x + w - 16, y + h / 2, 8));
+  return parts.join("");
+}
+
+function navCom(x: number, y: number, w: number, h: number, label: string, com: [string, string], nav: [string, string]) {
+  const parts = [unitBox(x, y, w, h, label), knob2(x + 14, y + 25, 7.5), knob2(x + w - 15, y + 23, 10.5)];
+  const win = (wx: number, ww: number, pair: [string, string], tag: string) => {
+    const a = wx + ww * 0.28, b = wx + ww * 0.76;
+    return [
+      rect(wx, y + 8, ww, 19, "scr s1", 2),
+      text(a, y + 18, pair[0], { size: 9.5, cls: "tm" }),
+      text(b, y + 18.2, pair[1], { size: 8, cls: "tm dim" }),
+      text(a, y + 35, "USE", { size: 4.2, cls: "tm dim" }),
+      text(b, y + 35, "STBY", { size: 4.2, cls: "tm dim" }),
+      rect(wx + ww * 0.52 - 7, y + 31, 14, 8, "s1", 2),
+      path(`M${q1(wx + ww * 0.52 - 4)} ${y + 34}h8l-2 -1.4M${q1(wx + ww * 0.52 + 4)} ${y + 36}h-8l2 1.4`, "s1"),
+      text(wx + ww - 2, y + 35, tag, { size: 4.4, cls: "tm dim", anchor: "end" }),
+    ];
+  };
+  parts.push(...win(x + 26, 86, com, "COM"), ...win(x + 117, 80, nav, "NAV"));
+  return parts.join("");
+}
+
+function transponder(x: number, y: number, w: number, h: number) {
+  // the kit's radio(): bezel, readout window, knob, power button; then mode legends on top
+  return [
+    radio(x, y, w, h, "4271"),
+    text(x + 6, y + 5.5, "XPDR", { size: 4.6, cls: "tm dim", anchor: "start" }),
+    text(x + w * 0.21, y + h / 2 + 0.5, "ALT", { size: 5.6, cls: "tm" }),
+    text(x + w * 0.66, y + h / 2 - 3.5, "R", { size: 5, cls: "tm dim" }),
+    circle(x + w * 0.66, y + h / 2 + 4, 1.8, "s1"),
+    rect(x + w * 0.735, y + h / 2 - 5.5, 15, 11, "s1", 2.5),
+    text(x + w * 0.735 + 7.5, y + h / 2 + 0.3, "IDT", { size: 4.4, cls: "tm dim" }),
   ].join("");
+}
+
+function autopilot(x: number, y: number, w: number, h: number) {
+  const parts = [unitBox(x, y, w, h, "AUTOPILOT")];
+  const modes = ["AP", "HDG", "NAV", "APR", "REV", "ALT", "VS"];
+  const on = new Set(["AP", "HDG", "VS"]);
+  let caps = "", bars = "";
+  modes.forEach((m, i) => {
+    const bx = x + 44 + i * 23;
+    caps += `M${bx} ${y + 6}h19v11h-19z`;
+    parts.push(text(bx + 9.5, y + 11.8, m, { size: 5, cls: on.has(m) ? "tm" : "tm dim" }));
+    if (on.has(m)) bars += `M${bx + 5} ${y + h - 3}h9`;
+  });
+  parts.push(path(caps, "s1"), path(bars, "s"));
+  // pitch-wheel (UP/DN) at the right end
+  let wh = "";
+  for (let k = 0; k < 5; k++) wh += `M${x + w - 19} ${y + 6 + k * 2.6}h8`;
+  parts.push(rect(x + w - 21, y + 4, 12, h - 8, "f s1", 3), path(wh, "s1"));
+  return parts.join("");
+}
+
+function avionicsStack(x: number, y: number, w: number) {
+  const parts: string[] = [];
+  const uw = w - 12, ux = x + 6;
+  let yy = y + 6;
+  const unitsH = [24, 42, 42, 24, 22];
+  const total = unitsH.reduce((a, b) => a + b, 0) + 4 * 4 + 12;
+  parts.push(rect(x, y, w, total, "f s", 6));
+  parts.push(audioPanel(ux, yy, uw, unitsH[0]));
+  yy += unitsH[0] + 4;
+  parts.push(navCom(ux, yy, uw, unitsH[1], "NAV/COM 1", ["118.30", "124.85"], ["113.80", "110.50"]));
+  yy += unitsH[1] + 4;
+  parts.push(navCom(ux, yy, uw, unitsH[2], "NAV/COM 2", ["121.50", "132.15"], ["116.40", "114.50"]));
+  yy += unitsH[2] + 4;
+  parts.push(transponder(ux, yy, uw, unitsH[3]));
+  yy += unitsH[3] + 4;
+  parts.push(autopilot(ux, yy, uw, unitsH[4]));
+  return { svg: parts.join(""), bottom: y + total };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1057,7 +1269,7 @@ export function c421(): CockpitArt {
   for (const h of holes) {
     for (const [x, y] of along(offset(h, 21), 30)) {
       if (x < 4 || x > 1916 || y < 4 || y > 700) continue;
-      if (y > WS(x) - 28 && x > 200 && x < 1760) continue;
+      if (y > WS(x) - 28 && x > 200 + SWX && x < 1760 - SWX) continue;
       if (x > 1236 && x < 1346 && y > 60) continue;
       if (placed.some(([px, py]) => Math.hypot(px - x, py - y) < 16)) continue;
       placed.push([x, y]);
@@ -1075,23 +1287,37 @@ export function c421(): CockpitArt {
 
   // wet compass hung from the header on the centre post
   {
-    const cx = 1307, y0 = 30;
+    // card read through the window at heading 345 — a whiskey compass reads backwards (values grow to the left)
+    const cx = 1307, y0 = 30, H = 345, ppd = 0.4;
+    const at = (v: number) => cx - ((((v - H + 540) % 360) - 180) * ppd);
     let tk = "";
-    for (let i = -6; i <= 6; i++) tk += `M${cx + i * 4} ${y0 + 30}v${i % 3 === 0 ? -7 : -4}`;
+    for (let v = 220; v <= 470; v += 10) {
+      const x = at(v % 360);
+      if (Math.abs(x - cx) > 26.5) continue;
+      tk += `M${q1(x)} ${y0 + 30}v${v % 30 === 0 ? -7 : -4}`;
+    }
     parts.push(
       path(`M${cx - 12} 0V${y0}M${cx + 12} 0V${y0}`, "s1"),
       rect(cx - 42, y0, 84, 58, "f s", 12),
       rect(cx - 35, y0 + 7, 70, 44, "s1", 8),
       rect(cx - 28, y0 + 12, 56, 24, "scr s1", 4),
       path(tk, "s1"),
-      text(cx - 12, y0 + 18, "6", { size: 8, cls: "tm" }),
-      text(cx, y0 + 18, "E", { size: 9, cls: "tm" }),
-      text(cx + 12, y0 + 18, "12", { size: 8, cls: "tm" }),
+      ...([[30, "3"], [0, "N"], [330, "33"], [300, "30"]] as [number, string][]).map(([v, l]) => text(at(v), y0 + 18, l, { size: l === "N" ? 9 : 8, cls: "tm" })),
       line(cx, y0 + 10, cx, y0 + 38, "s"),
       path(dot(cx - 15, y0 + 44, 2.4) + dot(cx + 15, y0 + 44, 2.4), "s1"),
       rect(cx + 48, y0 + 8, 34, 26, "f s1", 3),
       path(`M${cx + 52} ${y0 + 16}h26M${cx + 52} ${y0 + 22}h26M${cx + 52} ${y0 + 28}h26M${cx + 65} ${y0 + 12}v20`, "s1 dim"),
     );
+  }
+
+  // the glareshield's right end sits in front of the right side window's lower corner: give its top
+  // surface an opaque fill there (hiding the glass behind it), a back edge and an end cap
+  {
+    const x0 = 1640;
+    const back = new Pen([x0, WS(x0)]).f(WS, PR, 24).pts;
+    const front = new Pen([PR, LIP(PR) + 9]).f((x) => LIP(x) + 9, x0, 24).pts;
+    parts.push(path(pd([...back, ...front], true), "f"));
+    parts.push(path(pd(back.filter(([x]) => x >= 1646)), "s"), path(`M${PR} ${q1(WS(PR))}V${q1(LIP(PR) + 9)}`, "s"));
   }
 
   // glareshield: lip, underside, stitching, defrost grilles, annunciator strip on the centreline
@@ -1117,17 +1343,17 @@ export function c421(): CockpitArt {
     parts.push(annunciatorStrip());
   }
 
-  // panel structure
+  // panel structure (the right edge stops above the copilot's control-column bushing)
   parts.push(
     line(PL, LIP(PL) + 10, PL, 1080, "s"),
-    line(PR, LIP(PR) + 10, PR, 1080, "s"),
+    line(PR, LIP(PR) + 10, PR, CO_YOKE[1] - 72, "s"),
     line(1163, LIP(1163) + 10, 1163, 1080, "s1"),
     line(1530, LIP(1530) + 10, 1530, 1080, "s1"),
     line(PL, 962, 1163, 962, "s1"),
   );
   {
     let ps = "";
-    for (const [x, y] of [[PL + 12, 662], [PL + 12, 950], [1151, 640], [1175, 640], [1518, 648], [1542, 648], [PR - 12, 668], [PL + 12, 976], [1151, 976], [PR - 12, 1066]] as Pt[]) ps += dot(x, y, 3.2);
+    for (const [x, y] of [[PL + 12, 662], [PL + 12, 950], [1151, 640], [1175, 640], [1518, 648], [1542, 648], [PL + 12, 976], [1151, 976]] as Pt[]) ps += dot(x, y, 3.2);
     parts.push(path(ps, "s1"));
   }
 
@@ -1146,10 +1372,10 @@ export function c421(): CockpitArt {
     parts.push(rect(286, y - 9, 36, 18, "f s", 9), line(296, y, 312, y, "s1"), text(304, y + 17, l, { size: 6.5, cls: "tm dim" }));
   }
 
-  // far-left column + pilot's left column
-  parts.push(smallGauge(412, 690, 32, [[-60, "3"], [0, "4.5"], [60, "6"]], "GYRO", -18));
-  parts.push(smallGauge(412, 790, 32, [[-60, "E"], [0, "½"], [60, "F"]], "FUEL L·R", 32, -60, 60, true));
-  parts.push(smallGauge(412, 890, 32, [[-60, "-40"], [0, "0"], [60, "+40"]], "OAT °C", -12));
+  // far-left column + pilot's left column (suction 5.2 inHg · fuel ≈ 2/3 · OAT −24 °C at FL208)
+  parts.push(smallGauge(412, 690, 32, ["3", "4.5", "6"], "GYRO", 28));
+  parts.push(smallGauge(412, 790, 32, ["E", "½", "F"], "FUEL L·R", 22, -60, 60, 18));
+  parts.push(smallGauge(412, 890, 32, ["-40", "0", "+40"], "OAT °C", -36));
   parts.push(rmi(556, 704, 58), clock(556, 872, 46));
 
   // six-pack
@@ -1157,38 +1383,34 @@ export function c421(): CockpitArt {
   parts.push(asi(C1, R1, GR), adi(C2, R1, GR), altimeter(C3, R1, GR));
   parts.push(turnCoord(C1, R2, GR), hsi(C2, R2, GR), vsiGauge(C3, R2, GR));
 
-  // engine column: dual-needle MAP / RPM / FF
+  // engine column: dual-needle MAP / RPM (live, calibrated so cruise power reads inside the green:
+  // MAP 14 → 33 inHg and RPM 700 → 2,080 from power 0 → 0.9) and fuel flow (static: no engine key)
   parts.push(
     text(1232, 634, "L · ENGINE · R", { size: 7, cls: "tm dim" }),
-    twinGauge({ cx: 1232, cy: 704, r: 52, name: "man", min: 10, max: 45, labels: [20, 30, 40], minor: 35, major: 5, green: [15, 35], red: 39.5, cap: ["MAN PRESS"], vals: [29.4, 28.4] }),
-    twinGauge({ cx: 1232, cy: 862, r: 52, name: "rpm", min: 0, max: 35, labels: [10, 20, 30], minor: 35, major: 5, green: [18, 22.35], red: 22.35, cap: ["RPM X100"], vals: [22, 21.4] }),
-    twinGauge({ cx: 1232, cy: 1012, r: 44, name: "ff", min: 0, max: 30, labels: [10, 20], minor: 30, major: 5, green: [4, 24], red: 26, cap: ["FUEL FLOW"], vals: [17, 16.2] }),
+    twinGauge({ cx: 1232, cy: 704, r: 52, name: "man", min: 10, max: 45, labels: [20, 30, 40], minor: 35, major: 5, green: [15, 35], red: 39.5, cap: ["MAN PRESS"], vals: [33, 32.6], live: { n0: 0.2, v0: 14, n1: 0.83, v1: 33, split: 3 } }),
+    twinGauge({ cx: 1232, cy: 862, r: 52, name: "rpm", min: 0, max: 35, labels: [10, 20, 30], minor: 35, major: 5, green: [18, 22.35], red: 22.35, cap: ["RPM X100"], vals: [20.8, 20.45], live: { n0: 0.15, v0: 7, n1: 0.87, v1: 20.8, split: 2.8 } }),
+    twinGauge({ cx: 1232, cy: 1012, r: 44, name: "ff", min: 0, max: 30, labels: [10, 20], minor: 30, major: 5, green: [4, 24], red: 26, cap: ["FUEL FLOW"], vals: [17, 16.3] }),
   );
 
   // centre stack
   parts.push(mfd(), engineMonitor());
   parts.push(gearSwitch(1124, 1010));
   parts.push(quadrant());
-  parts.push(flapSelector(1560, 1006));
+  parts.push(flapSelector(1560, 1036));
 
-  // copilot side: cabin altitude / differential, cabin rate, pressurisation controller, fuel
-  parts.push(
-    dial({ cx: 1612, cy: 704, r: 50, from: -150, to: 150, minor: 30, major: 5, tick: [6, 11], labels: [[-75, "10"], [0, "20"], [75, "30"]], lr: 29, ls: 9.5, cap: ["CABIN ALT"], capY: 30, capS: 6.5 }),
-    path(arc(1612, 704, 22, -120, 60), "s1"),
-    needle(null, 1612, 704, 40, -40, "slim"),
-    needle(null, 1612, 704, 26, 30, "open"),
-    hubCap(1612, 704, 5),
-    dial({ cx: 1612, cy: 852, r: 42, from: -170, to: -10, minor: 20, major: 5, tick: [5, 10], labels: [[-170, "−"], [-90, "0"], [-10, "+"]], lr: 26, ls: 10, cap: ["CABIN", "RATE"], capY: 12, capS: 6.5 }),
-    needle(null, 1612, 852, 34, -78, "slim"),
-    hubCap(1612, 852, 5),
-    pressController(1732, 726),
-  );
+  // copilot side: avionics stack, then the pressurisation cluster under it
+  {
+    const st = avionicsStack(1552, 666, 236);
+    parts.push(st.svg);
+    parts.push(pressCluster(1552, st.bottom + 8, 236, 124));
+  }
 
-  // limitation placard
+  // limitation placard, below the turn coordinator
   parts.push(
-    rect(1594, 914, 126, 30, "f s1", 3),
-    text(1657, 924, "MANEUVERING SPEED 160 KIAS", { size: 5.5, cls: "tm dim" }),
-    text(1657, 935, "NORMAL CATEGORY · NO ACROBATICS", { size: 5.5, cls: "tm dim" }),
+    rect(636, 984, 86, 40, "f s1", 3),
+    text(679, 994, "MANEUVERING SPEED", { size: 5.5, cls: "tm dim" }),
+    text(679, 1004, "160 KIAS", { size: 5.5, cls: "tm dim" }),
+    text(679, 1014, "NO ACROBATICS", { size: 5.5, cls: "tm dim" }),
   );
 
   // lower pilot panel: ignition / start, electrical, lights
@@ -1210,7 +1432,7 @@ export function c421(): CockpitArt {
 
   // yokes on top of everything (pilot's in front, copilot's at the right edge)
   parts.push(yokeShaft(900, 1032, 0.92), cessnaYoke(900, 1032, 0.92));
-  parts.push(yokeShaft(1800, 1050, 0.78), cessnaYoke(1800, 1050, 0.78, "s"));
+  parts.push(yokeShaft(CO_YOKE[0], CO_YOKE[1], 0.78), cessnaYoke(CO_YOKE[0], CO_YOKE[1], 0.78, "s"));
 
   return { id: "c421", front: svg(...parts) };
 }

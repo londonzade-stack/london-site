@@ -4,12 +4,15 @@
  * FRONT: steam-gauge panel — six pack with the VOR / tach column, engine strip, clock and suction,
  * centre radio stack (audio, two NAV/COMs, GPS moving map, transponder), switch row with the key,
  * push-pull carb heat / throttle / mixture, flap lever, trim wheel and fuel selector, both yokes,
- * whiskey compass, OAT probe, sun visors and fresh-air vents, the cowling hump and the two-blade prop.
+ * whiskey compass, OAT gauge, sun visors and fresh-air vents, the cowling hump and the two-blade prop.
+ * The headliner band (visors, overhead console, vents) is drawn dim on purpose: the site HUD sits on
+ * art y 0–70, so the windshield frame is the first bright line.
  * SIDE (left): the pilot's door window — the wing underside in true perspective (ribs, flap, aileron,
- * tip), the lift strut crossing the glass, door trim with armrest, handle and the window latch.
+ * tip, fuel vent), the lift strut crossing the glass, door trim with armrest, handle and the window latch.
+ * Everything outside the glass is clipped to the window, so nothing paints above the cabin on phones.
  *
  * Needles (engine: deg = data-from + (data-to − data-from) · norm):
- *   asi 0…360 (1.8°/kt, 0 kt straight up) · alt / alt2 0…360 · vsi −260…80 (0 fpm at 9 o'clock)
+ *   asi 0…360 (1.8°/kt, 0 kt straight up) · alt / alt2 0…360 · vsi −270…90 (0 fpm at 9 o'clock)
  *   rpm −107.8…70.6 on a 0–3500 dial (idle ≈ 700, full ≈ 2550) · hdg = card 0…−360 · turn −30…30
  * Attitude: data-ppd 0.17 (the engine shifts pitch · ppd · 10 px → 1.7 px per degree).
  */
@@ -133,9 +136,12 @@ function attitude(cx: number, cy: number, r: number) {
   out.push(path(ticks(cx, cy, r - 6, r - 1, [-20, -10, 10, 20]), "s1"));
   for (const d of [-45, 45]) out.push(path(pl([polar(cx, cy, rc + 1.5, d), polar(cx, cy, r - 1.5, d - 4), polar(cx, cy, r - 1.5, d + 4)], true), "s1"));
   out.push(path(`M${P(cx, cy - rc - 1)}L${P(cx - 5, cy - r + 1.5)}H${n(cx + 5)}Z`, "f s")); // zero index
-  // miniature airplane on its stand
+  // miniature airplane on its stand: wing bars with dropped inner ends and a centre dot, over a dark
+  // halo that cuts the horizon line, so at rest the symbol still reads as an object sitting on it
   out.push(path(`M${P(cx - 5, cy + rc)}L${P(cx - 1.6, cy + 6)}H${n(cx + 1.6)}L${P(cx + 5, cy + rc)}`, "f s1"));
-  out.push(path(`M${P(cx - r * 0.6, cy)}H${n(cx - r * 0.22)}M${P(cx + r * 0.22, cy)}H${n(cx + r * 0.6)}`, "s3"), circle(cx, cy, 3, "f s"));
+  const wings = [-1, 1].map((sg) => `M${P(cx + sg * r * 0.6, cy)}H${n(cx + sg * r * 0.25)}L${P(cx + sg * r * 0.15, cy + r * 0.085)}`).join("");
+  out.push(path(wings, "", { fill: "none", stroke: "#050506", "stroke-width": 9, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  out.push(circle(cx, cy, 7.5, "f"), path(wings, "s3"), circle(cx, cy, 3.6, "f s"));
   out.push(knurl(cx, cy + r + 14, 7));
   return g({}, ...out);
 }
@@ -170,7 +176,7 @@ function cdi(cx: number, cy: number, r: number) {
   out.push(text(cx - r * 0.3, cy + r * 0.3, "VOR 1", { size: 5.4, cls: "tm dim" }));
   out.push(path(`M${P(cx, cy - r + 1)}l-5 9h10z`, "f s"), path(`M${P(cx, cy + r - 1)}l-4 -7h8z`, "s1"));
   const k = knobK(r);
-  out.push(knurl(cx - k, cy + k, 11), text(cx - k + 16, cy + k + 9, "OBS", { size: 5, cls: "tm dim", anchor: "start" }));
+  out.push(knurl(cx - k, cy + k, 11), text(cx - k, cy + k + 20, "OBS", { size: 6.5, cls: "tm dim" }));
   return g({}, ...out);
 }
 
@@ -215,7 +221,7 @@ function headingIndicator(cx: number, cy: number, r: number) {
   out.push(path(planform(cx, cy + 2, r * 0.36), "f s"));
   const k = knobK(r);
   out.push(knurl(cx - k, cy + k, 11), knurl(cx + k, cy + k, 11));
-  out.push(text(cx - k + 15, cy + k + 10, "PUSH", { size: 5, cls: "tm dim", anchor: "start" }), text(cx + k - 15, cy + k + 10, "HDG", { size: 5, cls: "tm dim", anchor: "end" }));
+  out.push(text(cx - k, cy + k + 20, "PUSH", { size: 6.5, cls: "tm dim" }), text(cx + k, cy + k + 20, "HDG", { size: 6.5, cls: "tm dim" }));
   return g({}, ...out);
 }
 
@@ -285,11 +291,13 @@ function suction(cx: number, cy: number, r: number) {
   return g({}, ...out);
 }
 
-/** Outside-air-temperature dial on the inside of the windshield. */
+/** Outside-air-temperature dial on the inside of the windshield: its probe passes straight through
+ * the glass (pointing away from the pilot), so all you see is the dial on its hex mounting nut. */
 function oat(cx: number, cy: number) {
+  const hex = steps(0, 300, 60).map((d) => polar(cx, cy, 20.5, d + 30));
   return g(
     {},
-    line(cx, cy - 15, cx + 2, cy - 44, "s1"),
+    path(pl(hex, true), "f s1"),
     circle(cx, cy, 16, "f s"),
     path(ticks(cx, cy, 11, 14, steps(-120, 120, 30)), "s1"),
     line(cx, cy, ...polar(cx, cy, 11, -30), "s"),
@@ -310,9 +318,9 @@ function switchRow(x: number, y: number) {
   const out: string[] = [];
   names.forEach((nm, i) => {
     const cx = x + i * gap + (i >= 2 ? 6 : 0) + (i >= 4 ? 6 : 0) + (i >= 9 ? 6 : 0);
-    out.push(rocker(cx - w / 2, y, w, h), text(cx, y + h + 9.5, nm, { size: 5.8, cls: "tm dim" }));
+    out.push(rocker(cx - w / 2, y, w, h), text(cx, y + h + 10, nm, { size: 6.5, cls: "tm dim" }));
   });
-  const head = (x0: number, x1: number, label: string) => [path(`M${P(x0, y - 4)}V${n(y - 8)}H${n(x1)}V${n(y - 4)}`, "s1"), text((x0 + x1) / 2, y - 14.5, label, { size: 5.8, cls: "tm dim" })];
+  const head = (x0: number, x1: number, label: string) => [path(`M${P(x0, y - 4)}V${n(y - 8)}H${n(x1)}V${n(y - 4)}`, "s1"), text((x0 + x1) / 2, y - 15.5, label, { size: 6.5, cls: "tm dim" })];
   out.push(...head(x - 8, x + gap + 8, "MASTER"), ...head(x + 2 * gap - 2, x + 3 * gap + 14, "AVIONICS"), ...head(x + 4 * gap + 4, x + 8 * gap + 20, "LIGHTS"), ...head(x + 9 * gap + 10, x + 9 * gap + 26, "HEAT"));
   return g({}, ...out);
 }
@@ -320,7 +328,7 @@ function switchRow(x: number, y: number) {
 function ignition(cx: number, cy: number, r: number) {
   const marks: [number, string][] = [[-78, "OFF"], [-44, "R"], [-10, "L"], [24, "BOTH"], [60, "START"]];
   const out = [circle(cx, cy, r + 6, "f s"), circle(cx, cy, r, "s1"), path(ticks(cx, cy, r + 1, r + 5, marks.map(([d]) => d)), "s1")];
-  for (const [d, l] of marks) out.push(text(...polar(cx, cy, r + 15, d), l, { size: 5, cls: "tm dim" }));
+  for (const [d, l] of marks) out.push(text(...polar(cx, cy, r + 15, d), l, { size: 5.6, cls: "tm dim" }));
   out.push(g({ transform: `rotate(24 ${n(cx)} ${n(cy)})` }, rect(cx - 6.5, cy - r - 7, 13, r * 2 + 4, "f s", 6), circle(cx, cy - r - 1, 2.4, "s1"), line(cx, cy - 4, cx, cy + r - 6, "s1")));
   return g({}, ...out);
 }
@@ -330,20 +338,20 @@ function breaker(cx: number, cy: number, label: string) {
 }
 
 /** Push-pull engine control seen from the seat: knob face plus a sliver of its barrel. */
-function pushPull(cx: number, cy: number, r: number, kind: "throttle" | "mixture" | "carb", label: string) {
+function pushPull(cx: number, cy: number, r: number, kind: "throttle" | "mixture" | "carb", label: string, ly = cy - r - 15) {
   const out = [circle(cx, cy, r + 7, "s1"), circle(cx, cy + 5, r, "f s"), circle(cx, cy, r, "f s")];
   if (kind === "throttle") out.push(circle(cx, cy, r * 0.7, "s1"), circle(cx, cy, r * 0.28, "s1"));
   if (kind === "mixture") out.push(path(ticks(cx, cy, r - 4, r - 0.5, steps(0, 345, 15)), "s1"), circle(cx, cy, r * 0.42, "f s"));
   if (kind === "carb") out.push(circle(cx, cy, r * 0.6, "s1"), line(cx - r * 0.38, cy, cx + r * 0.38, cy, "s1"));
-  out.push(text(cx, cy - r - 15, label, { size: 5.4, cls: "tm dim" }));
+  out.push(text(cx, ly, label, { size: 6.5, cls: "tm dim" }));
   return g({}, ...out);
 }
 
 function flapLever(x: number, y0: number, y1: number) {
-  const out = [text(x, y0 - 16, "FLAPS", { size: 5.6, cls: "tm dim" }), rect(x - 4.5, y0, 9, y1 - y0, "f s1", 4.5)];
+  const out = [text(x, y0 - 16, "FLAPS", { size: 6.5, cls: "tm dim" }), rect(x - 4.5, y0, 9, y1 - y0, "f s1", 4.5)];
   ([[0, "0°"], [1 / 3, "10°"], [2 / 3, "20°"], [1, "FULL"]] as [number, string][]).forEach(([t, l]) => {
     const y = y0 + 6 + t * (y1 - y0 - 12);
-    out.push(line(x + 9, y, x + 17, y, "s1"), text(x + 21, y, l, { size: 5.2, cls: "tm dim", anchor: "start" }));
+    out.push(line(x + 9, y, x + 18, y, "s1"), text(x + 24, y, l, { size: 6, cls: "tm dim", anchor: "start" }));
   });
   const hy = y0 + 6;
   out.push(path(`M${P(x - 17, hy - 5)}H${n(x + 15)}Q${P(x + 21, hy)} ${P(x + 15, hy + 6)}H${n(x - 17)}Q${P(x - 20, hy)} ${P(x - 17, hy - 5)}Z`, "f s"), line(x - 13, hy + 0.5, x + 12, hy + 0.5, "s1"));
@@ -466,7 +474,9 @@ function controlWheel(cx: number, cy: number, w: number, colTop: number, pilot: 
 /**
  * Two-blade prop seen from the seat: faint paddle-shaped blades (narrow shank, broad straight-edged
  * blade, squared rounded tip) with a short tip-blur arc trailing each one, inside the dashed disc.
- * The engine spins the whole blade group about the hub (clockwise, like a Lycoming seen from behind).
+ * The engine spins the whole blade group about the hub (clockwise, like a Lycoming seen from behind),
+ * 45–70° a frame at taxi power, so each blade carries two fading ghosts 7° and 14° behind it: every
+ * frame then reads as a motion-blurred paddle instead of a stick strobing at random angles.
  */
 function propeller(cx: number, cy: number, R: number, deg: number) {
   const X = (x: number) => n(cx + x), Y = (t: number) => n(cy - R * t);
@@ -485,7 +495,9 @@ function propeller(cx: number, cy: number, R: number, deg: number) {
   // Disc rim as explicit dashes over the visible upper arc: the engine sets pathLength="1" on every
   // shape, which would turn a CSS dasharray (the kit's .prop-disc) into a solid ring.
   const rim = steps(-112, 112, 2.1).map((d) => `M${P(...polar(cx, cy, R, d))}L${P(...polar(cx, cy, R, d + 0.75))}`).join("");
-  return g({}, path(rim, "s1 dim"), g({ "data-part": "prop", "data-cx": cx, "data-cy": cy }, blade(deg), blade(deg + 180)));
+  const ghost = (a: number, op: number) => g({ transform: `rotate(${a} ${n(cx)} ${n(cy)})`, opacity: op }, path(outline, "s1"));
+  const blur = (a: number) => [ghost(a - 14, 0.16), ghost(a - 7, 0.36), blade(a)];
+  return g({}, path(rim, "s1 dim"), g({ "data-part": "prop", "data-cx": cx, "data-cy": cy }, ...blur(deg), ...blur(deg + 180)));
 }
 
 /** Engine cowling hump ahead of the windshield (opaque: it hides the ground right ahead). */
@@ -513,7 +525,7 @@ function compass(cx: number, top: number) {
   for (const [d, l] of [[-60, "30"], [-30, "33"], [0, "N"], [30, "3"], [60, "6"]] as [number, string][]) card.push(text(cx + d * px, top + 34, l, { size: l === "N" ? 11 : 9, cls: "t" }));
   return g(
     {},
-    rect(cx - 9, 58, 18, top - 56, "f s", 2),
+    rect(cx - 9, 58, 18, top - 56, "f s1", 2),
     rect(cx - 60, top, 120, 70, "f s", 12),
     rect(cx - 46, top + 9, 92, 40, "scr s1", 7),
     el("clipPath", { id }, rect(cx - 46, top + 9, 92, 40, "", 7)),
@@ -530,17 +542,19 @@ function compass(cx: number, top: number) {
   );
 }
 
+/** Sun visor folded up against the headliner. Dim hairlines only: the site HUD sits on top of it. */
 function visor(x0: number, x1: number, y0: number, y1: number, skew: number) {
   return g(
     {},
-    path(`M${P(x0 + 12, y0)}H${n(x1 - 12)}Q${P(x1, y0)} ${P(x1 - 1, y0 + 12)}L${P(x1 - 4 + skew, y1 - 12)}Q${P(x1 - 5 + skew, y1)} ${P(x1 - 18 + skew, y1)}H${n(x0 + 18 + skew)}Q${P(x0 + 5 + skew, y1)} ${P(x0 + 4 + skew, y1 - 12)}L${P(x0 + 1, y0 + 12)}Q${P(x0, y0)} ${P(x0 + 12, y0)}Z`, "f s"),
-    line(x0 + 18, y0 + 8, x1 - 18, y0 + 8, "s1"),
+    path(`M${P(x0 + 12, y0)}H${n(x1 - 12)}Q${P(x1, y0)} ${P(x1 - 1, y0 + 12)}L${P(x1 - 4 + skew, y1 - 12)}Q${P(x1 - 5 + skew, y1)} ${P(x1 - 18 + skew, y1)}H${n(x0 + 18 + skew)}Q${P(x0 + 5 + skew, y1)} ${P(x0 + 4 + skew, y1 - 12)}L${P(x0 + 1, y0 + 12)}Q${P(x0, y0)} ${P(x0 + 12, y0)}Z`, "f s1"),
+    line(x0 + 18, y0 + 8, x1 - 18, y0 + 8, "s1 dim"),
     path(`M${P(x0 + 22 + skew * 0.5, y0 + 16)}H${n(x1 - 22 + skew * 0.5)}V${n(y1 - 10)}H${n(x0 + 22 + skew * 0.5)}Z`, "s1 dim"),
   );
 }
 
+/** Eyeball fresh-air vent in a headliner corner (dim, like the visors). */
 function vent(cx: number, cy: number, r: number) {
-  return g({}, circle(cx, cy, r + 5, "f s"), circle(cx, cy, r, "s1"), path(ticks(cx, cy, r * 0.44, r - 2, steps(0, 300, 60)), "s1"), circle(cx, cy, r * 0.38, "f s"));
+  return g({}, circle(cx, cy, r + 5, "f s1"), circle(cx, cy, r, "s1 dim"), path(ticks(cx, cy, r * 0.44, r - 2, steps(0, 300, 60)), "s1 dim"), circle(cx, cy, r * 0.38, "f s1"));
 }
 
 /* ================================================================== front view */
@@ -559,8 +573,9 @@ const RW_HOLE = "M1838 118L1920 108V556L1890 552L1826 152Q1822 124 1838 118Z";
 function front() {
   const o: string[] = [];
 
-  // --- outside the glass: prop disc, then the cowling hump
-  o.push(propeller(NOSE, 596, 404, 32));
+  // --- outside the glass: prop disc, then the cowling hump (R 390 keeps the rim apex clear of the
+  // compass deviation card hanging at the top of the glass)
+  o.push(propeller(NOSE, 596, 390, 32));
   o.push(cowling(NOSE, 474));
 
   // --- cabin shell (opaque) with the windshield and both side windows cut out
@@ -574,14 +589,17 @@ function front() {
   // windshield glints
   o.push(line(1548, 126, 1612, 228, "s1 dim"), line(1574, 124, 1622, 200, "s1 dim"));
 
-  // --- headliner: overhead console, visors, fresh-air vents
-  o.push(path(`M${MID - 158} 0L${MID - 128} 50Q${MID - 121} 60 ${MID - 106} 60H${MID + 106}Q${MID + 121} 60 ${MID + 128} 50L${MID + 158} 0`, "f s"));
-  o.push(path(steps(0, 3, 1).map((i) => `M${P(MID - 46, 13 + i * 8)}H${n(MID + 46)}`).join(""), "s1"));
-  for (const sg of [-1, 1]) o.push(rect(MID + sg * 86 - 20, 18, 40, 24, "s1", 6), line(MID + sg * 86 - 12, 30, MID + sg * 86 + 12, 30, "s1 dim"));
+  // --- headliner: overhead console, visors, fresh-air vents. All dim hairlines: the site HUD (brand,
+  // chapter rail, Autopilot / Exit) sits on art y 0–70, so the windshield frame must be the first bright line.
+  o.push(path(`M${MID - 158} 0L${MID - 128} 50Q${MID - 121} 60 ${MID - 106} 60H${MID + 106}Q${MID + 121} 60 ${MID + 128} 50L${MID + 158} 0`, "f s1"));
+  o.push(path(steps(0, 3, 1).map((i) => `M${P(MID - 46, 13 + i * 8)}H${n(MID + 46)}`).join(""), "s1 dim"));
+  for (const sg of [-1, 1]) o.push(rect(MID + sg * 86 - 20, 18, 40, 24, "s1 dim", 6), line(MID + sg * 86 - 12, 30, MID + sg * 86 + 12, 30, "s1 dim"));
   o.push(visor(420, 800, 8, 64, -6), visor(1320, 1690, 10, 66, 6));
-  o.push(vent(168, 38, 21), vent(1874, 58, 16));
+  // the eyeball vent sits above the windshield's top-left corner, clear of the HUD brand at every
+  // laptop width (the right-hand one would only ever hide behind the Exit button, so it is left out)
+  o.push(vent(330, 40, 20));
   o.push(line(0, 20, 120, 34, "s1 dim"), line(1700, 18, 1920, 30, "s1 dim"));
-  o.push(compass(MID, 96), oat(566, 150));
+  o.push(compass(MID, 92), oat(566, 150));
 
   // --- glareshield
   o.push(path("M158 520Q170 538 250 538L1426 538", "s"), path("M1426 538C1482 540 1500 572 1566 572L1832 570", "s"));
@@ -612,12 +630,14 @@ function front() {
 
   // left panel: clock, suction, key, switch row, primer + dimmers
   o.push(clock(262, 642, 36), suction(262, 776, 34));
-  o.push(ignition(166, 944, 17), switchRow(214, 926));
-  o.push(pushPull(160, 1012, 10, "carb", "PRIMER"), knurl(226, 1014, 8.5), knurl(268, 1014, 8.5));
-  o.push(text(226, 1032, "PANEL", { size: 4.8, cls: "tm dim" }), text(268, 1032, "RADIO", { size: 4.8, cls: "tm dim" }));
+  // primer + dimmers ride above the key and switch row: the HUD footer ("Cessna 172 Skyhawk / N172LZ")
+  // covers art x < 330, y > 1010 on laptops, so the lower-left corner is left as plain panel
+  o.push(ignition(160, 944, 17), switchRow(218, 926));
+  o.push(pushPull(232, 870, 10, "carb", "PRIMER"), knurl(290, 872, 8.5), knurl(330, 872, 8.5));
+  o.push(text(290, 891, "PANEL", { size: 5.6, cls: "tm dim" }), text(330, 891, "RADIO", { size: 5.6, cls: "tm dim" }));
   for (const [x, y] of [[120, 590], [120, 1030], [440, 1030]] as Pt[]) o.push(screw(x, y, 3.6));
-  for (const [y, l] of [[648, "MIC"], [700, "PHONE"]] as [number, string][]) o.push(circle(154, y, 9, "f s"), circle(154, y, 4, "s1"), text(154, y + 19, l, { size: 5, cls: "tm dim" }));
-  o.push(pushPull(154, 812, 9, "carb", "ALT STATIC"), text(154, 836, "PULL ON", { size: 4.4, cls: "tm dim" }));
+  for (const [y, l] of [[648, "MIC"], [700, "PHONE"]] as [number, string][]) o.push(circle(154, y, 9, "f s"), circle(154, y, 4, "s1"), text(154, y + 19.5, l, { size: 5.6, cls: "tm dim" }));
+  o.push(pushPull(154, 812, 9, "carb", "ALT STATIC"), text(154, 836.5, "PULL ON", { size: 5, cls: "tm dim" }));
 
   // --- centre stack
   const sx = ST.x, sw = ST.w;
@@ -629,15 +649,17 @@ function front() {
   o.push(gps(sx, 755, sw, 104), transponder(sx, 864, sw, 40));
 
   // engine controls + pedestal (trim wheel, fuel selector)
-  o.push(pushPull(1160, 948, 14, "carb", "CARB HT"), pushPull(1226, 948, 20, "throttle", "THROTTLE"), pushPull(1300, 948, 16, "mixture", "MIXTURE"));
-  o.push(knurl(1226, 992, 8));
+  // (labels share one baseline, centred between the transponder and the knob escutcheons)
+  o.push(pushPull(1160, 948, 14, "carb", "CARB HT", 912), pushPull(1226, 948, 20, "throttle", "THROTTLE", 912), pushPull(1300, 948, 16, "mixture", "MIXTURE", 912));
+  o.push(knurl(1226, 987.5, 6.5)); // throttle friction lock, clear of both the escutcheon and the pedestal
   o.push(path("M1162 1080V1012Q1162 1000 1174 1000H1278Q1290 1000 1290 1012V1080", "f s"));
-  o.push(rect(1172, 1014, 20, 70, "f s1", 4), path(steps(1020, 1074, 6).map((y) => `M${P(1175, y)}H${n(1189)}`).join(""), "s1"));
-  o.push(path(`M1200 1016V1066${steps(1016, 1066, 10).map((y) => `M1200 ${y}h5`).join("")}`, "s1 dim"), path("M1208 1036l6 -4v8z", "f s1"), text(1206, 1074, "TRIM", { size: 4.4, cls: "tm dim", anchor: "start" }));
+  o.push(text(1182, 1009, "TRIM", { size: 5.6, cls: "tm dim" }));
+  o.push(rect(1172, 1018, 20, 66, "f s1", 4), path(steps(1024, 1078, 6).map((y) => `M${P(1175, y)}H${n(1189)}`).join(""), "s1"));
+  o.push(path(`M1200 1020V1070${steps(1020, 1070, 10).map((y) => `M1200 ${y}h5`).join("")}`, "s1 dim"), path("M1208 1040l6 -4v8z", "f s1"));
   o.push(path("M1212 1080A40 40 0 0 1 1286 1080", "s1"), path("M1243 1080V1046Q1249 1038 1255 1046V1080", "f s"), text(1249, 1028, "BOTH", { size: 5, cls: "tm dim" }));
 
-  // flap lever
-  o.push(flapLever(1430, 832, 910));
+  // flap lever: right of the stack, below the right sub-panel (its 0°…FULL scale needs clear panel)
+  o.push(flapLever(1437, 884, 962));
 
   // --- right panel
   o.push(rect(1458, 614, 424, 248, "s1", 14));
@@ -674,7 +696,7 @@ function adf(cx: number, cy: number, r: number) {
   out.push(g({ transform: `rotate(52 ${n(cx)} ${n(cy)})` }, path(`M${P(cx, cy - r + 11)}l-5 11h3.4V${n(cy + r * 0.62)}h3.2V${n(cy - r + 22)}h3.4z`, "f s")), hub(cx, cy));
   out.push(path(`M${P(cx, cy - r + 1)}l-4.5 8h9z`, "f s"));
   const k = knobK(r);
-  out.push(knurl(cx - k, cy + k, 10), text(cx - k + 15, cy + k + 9, "HDG", { size: 5, cls: "tm dim", anchor: "start" }));
+  out.push(knurl(cx - k, cy + k, 10), text(cx - k, cy + k + 19, "HDG", { size: 6.5, cls: "tm dim" }));
   return g({}, ...out);
 }
 
@@ -694,39 +716,62 @@ const WIN = "M206 118H1556C1624 118 1666 150 1680 206L1750 662C1756 698 1734 716
 
 function side() {
   const o: string[] = [];
+  // Everything outside the glass goes into `glass`, clipped to the window: the wing is projected from
+  // s = 0.6 m, so unclipped it would paint a dark slab above the cabin on phones (.ck is overflow: visible).
+  const glass: string[] = [];
   // --- wing underside (aircraft frame: x right, y up, z forward, metres from the pilot's eye)
   const LE = 0.4, TIP = 5.2;
   const ch = (s: number) => (s <= 2.2 ? 1.63 : 1.63 - (0.51 * (s - 2.2)) / (TIP - 2.2));
   const wh = (s: number) => 0.45 + 0.03 * (s - 0.3);
   const at = (s: number, frac: number) => proj([-s, wh(s), LE - frac * ch(s)]);
   const tip = steps(0, 1, 0.125).map((t) => proj([-(TIP + 0.17 * Math.sin(Math.PI * t)), wh(TIP), LE - t * ch(TIP)]));
-  o.push(path(pl([at(0.6, 0), at(TIP, 0), ...tip, at(2.2, 1), at(0.6, 1)], true), "scr s"));
-  for (const s of [1.0, 1.35, 1.7, 2.05, 2.45, 2.85, 3.25, 3.65, 4.05, 4.45, 4.85]) o.push(line(...at(s, 0.015), ...at(s, 0.75), "s1"));
-  o.push(path(pl([at(0.6, 0.055), at(TIP, 0.055)]), "s1"));
-  // flap (inboard) and aileron (outboard) hinge lines
+  glass.push(path(pl([at(0.6, 0), at(TIP, 0), ...tip, at(2.2, 1), at(0.6, 1)], true), "scr s"));
+  for (const s of [1.0, 1.35, 1.7, 2.05, 2.45, 2.85, 3.25, 3.65, 4.05, 4.45, 4.85]) glass.push(line(...at(s, 0.015), ...at(s, 0.75), "s1"));
+  glass.push(path(pl([at(0.6, 0.055), at(TIP, 0.055)]), "s1"));
+  // flap (inboard) and aileron (outboard) hinge lines, meeting on ONE chordwise break line at s = BRK
+  // (the flap's outboard edge is the aileron's inboard edge; two lines 7 px apart read as a stray bar)
   const hinge = (s: number, c: number) => proj([-s, wh(s), LE - ch(s) + c]);
-  o.push(path(pl([hinge(0.6, 0.42), hinge(2.2, 0.42), at(2.2, 1)]), "s"));
-  o.push(path(pl([at(2.27, 1), hinge(2.27, 0.38), hinge(4.92, 0.32), at(4.92, 1)]), "s"));
-  o.push(line(...hinge(3.6, 0.35), ...at(3.6, 1), "s1"));
-  o.push(circle(...at(TIP + 0.02, 0.06), 3, "f s1"));
-  // lift strut + its wing fitting, and the fuel vent tube
+  const BRK = 2.22;
+  glass.push(path(pl([hinge(0.6, 0.42), hinge(BRK, 0.42), at(BRK, 1)]), "s"));
+  glass.push(path(pl([hinge(BRK, 0.38), hinge(4.92, 0.32), at(4.92, 1)]), "s"));
+  glass.push(line(...hinge(3.6, 0.35), ...at(3.6, 1), "s1"));
+  glass.push(circle(...at(TIP + 0.02, 0.06), 3, "f s1"));
+  // lift strut + its wing fitting
   const c = 0.085, A0: V3 = [-0.35, -0.7, 0.3], A1: V3 = [-2.45, wh(2.45) - 0.012, 0.05];
   const sp = (p: V3, df: number): Pt => proj([p[0], p[1], p[2] + df]);
   const along = (t: number, df: number): Pt => proj([A0[0] + (A1[0] - A0[0]) * t, A0[1] + (A1[1] - A0[1]) * t, A0[2] + (A1[2] - A0[2]) * t + df]);
-  o.push(path(pl([proj([-2.37, wh(2.37), 0.2]), proj([-2.53, wh(2.53), 0.2]), proj([-2.53, wh(2.53), -0.1]), proj([-2.37, wh(2.37), -0.1])], true), "scr s1"));
-  o.push(path(pl([sp(A0, -c / 2), sp(A1, -c / 2), sp(A1, c / 2), sp(A0, c / 2)], true), "scr s"));
-  o.push(line(...along(0.3, c * 0.14), ...along(0.9, c * 0.14), "s1"));
-  o.push(path(pl([along(0.9, -c * 0.8), along(1, -c * 0.8), along(1, c * 0.8), along(0.9, c * 0.8)], true), "scr s"));
-  o.push(line(...along(0.935, -c * 0.8), ...along(0.935, c * 0.8), "s1"), circle(...along(0.965, 0), 2.2, "s1"));
+  glass.push(path(pl([proj([-2.37, wh(2.37), 0.2]), proj([-2.53, wh(2.53), 0.2]), proj([-2.53, wh(2.53), -0.1]), proj([-2.37, wh(2.37), -0.1])], true), "scr s1"));
+  glass.push(path(pl([sp(A0, -c / 2), sp(A1, -c / 2), sp(A1, c / 2), sp(A0, c / 2)], true), "scr s"));
+  glass.push(line(...along(0.3, c * 0.14), ...along(0.9, c * 0.14), "s1"));
+  glass.push(path(pl([along(0.9, -c * 0.8), along(1, -c * 0.8), along(1, c * 0.8), along(0.9, c * 0.8)], true), "scr s"));
+  glass.push(line(...along(0.935, -c * 0.8), ...along(0.935, c * 0.8), "s1"), circle(...along(0.965, 0), 2.2, "s1"));
+  // fuel vent: the left tank's vent tube drops from the wing just outboard of and behind the strut
+  // fitting, then bends forward into the airflow. Built in the (z, y) plane at span VS: a 0.12 m drop,
+  // a 0.04 m-radius bend and a 0.05 m forward run, outlined as a tube of radius VR.
+  const VS = 2.66, VZ = -0.13, VY = wh(VS), VR = 0.0085, BR = 0.04;
+  const vp = (z: number, y: number) => proj([-VS, y, z]);
+  const bend = (rb: number, a0: number, a1: number) => steps(0, 1, 1 / 6).map((t) => {
+    const a = (a0 + (a1 - a0) * t) * RAD;
+    return vp(VZ + BR + rb * Math.cos(a), VY - 0.12 + rb * Math.sin(a));
+  });
+  const tube: Pt[] = [
+    vp(VZ - VR, VY), ...bend(BR + VR, 180, 270), vp(VZ + BR + 0.05, VY - 0.12 - BR - VR),
+    vp(VZ + BR + 0.05, VY - 0.12 - BR + VR), ...bend(BR - VR, 270, 180), vp(VZ + VR, VY),
+  ];
+  glass.push(path(pl([vp(VZ - 0.026, VY), vp(VZ + 0.026, VY), proj([-VS - 0.03, wh(VS + 0.03), VZ + 0.02]), proj([-VS - 0.03, wh(VS + 0.03), VZ - 0.02])], true), "scr s1"));
+  glass.push(path(pl(tube, true), "scr s1"));
+  o.push(el("clipPath", { id: uid("win") }, path(WIN, "")), g({ "clip-path": `url(#${uid("win")})` }, ...glass));
 
   // --- door + cabin shell with the window cut out
   o.push(path(`M0 0H1920V1080H0Z${WIN}`, "f", { "fill-rule": "evenodd" }));
   o.push(path("M150 666V170C150 138 172 118 206 118", "s"), path("M206 118H1556C1624 118 1666 150 1680 206", "s"), path("M1680 206L1750 662C1756 698 1734 716 1700 716", "s"), path("M150 666C150 698 170 716 202 716H1700", "s"));
   o.push(path("M138 668V168C138 130 166 106 206 106H1558C1634 106 1678 142 1692 204L1762 660C1770 708 1738 728 1700 728H202C162 728 138 706 138 668Z", "s1"));
   o.push(path("M100 684V160C100 102 146 68 206 68H1562C1664 68 1718 118 1734 196L1800 650C1812 732 1760 770 1700 770H200C134 770 100 734 100 684Z", "s"));
-  // door edges, seals, headliner, B-pillar with the shoulder harness
-  o.push(path("M64 1080V40", "s"), path("M64 40H1790L1906 1080", "s"), path("M50 1080V26H1800L1920 1012", "s1"), path("M0 14H1920", "s1 dim"));
-  o.push(path("M6 0L34 0L42 1080L14 1080Z", "f s"), rect(4, 132, 44, 66, "f s", 7), circle(26, 165, 7, "s1"), circle(26, 165, 3, "s1"), line(16, 210, 18, 320, "s1 dim"));
+  // door edges, seals, headliner, B-pillar with the shoulder harness. Hairlines on purpose: the site HUD
+  // (brand, chapter rail, Autopilot / Exit) sits on art y 0–70, so the window frame (top at y 68) is the
+  // first bright line, as on the front view; a full-white door top at y 40 would strike through the HUD.
+  o.push(path("M64 1080V40", "s1"), path("M64 40H1790L1906 1080", "s1"), path("M50 1080V26H1800L1920 1012", "s1 dim"), path("M0 14H1920", "s1 dim"));
+  o.push(path("M6 0L34 0L42 1080L14 1080Z", "f s1"), rect(4, 132, 44, 66, "f s", 7), circle(26, 165, 7, "s1"), circle(26, 165, 3, "s1"), line(16, 210, 18, 320, "s1 dim"));
   // trim moulding, screws
   o.push(path("M84 806H1800", "s1"), path("M84 816H1802", "s1 dim"));
   for (const [x, y] of [[84, 96], [84, 790], [1778, 790], [84, 1046], [1846, 1046], [960, 92]] as Pt[]) o.push(screw(x, y, 4));
@@ -736,9 +781,9 @@ function side() {
   o.push(rect(396, 880, 1062, 62, "f s", 9), rect(386, 856, 1084, 30, "f s", 13), line(404, 866, 1452, 866, "s1 dim"), line(410, 926, 1446, 926, "s1 dim"));
   o.push(el("ellipse", { cx: 1290, cy: 909, rx: 76, ry: 14, class: "f s" }), el("ellipse", { cx: 1290, cy: 912, rx: 60, ry: 8, class: "s1" }));
   o.push(screw(420, 910, 3.6), screw(1436, 910, 3.6));
-  // inner door handle
-  o.push(rect(1540, 812, 136, 40, "f s", 12), path("M1566 828L1704 822Q1718 822 1718 831Q1718 840 1704 840L1566 838Z", "f s"), circle(1566, 832, 9, "f s"), circle(1566, 832, 3.4, "s1"));
-  o.push(text(1612, 866, "OPEN", { size: 7, cls: "tm dim" }), path("M1634 866h20m-5 -3.5l5 3.5l-5 3.5", "s1"));
+  // inner door handle (kept inside x ≤ 1540 so phones, which see x 360…1560, show all of it)
+  o.push(rect(1362, 800, 136, 40, "f s", 12), path("M1388 816L1526 810Q1540 810 1540 819Q1540 828 1526 828L1388 826Z", "f s"), circle(1388, 820, 9, "f s"), circle(1388, 820, 3.4, "s1"));
+  o.push(text(1310, 834, "OPEN", { size: 7, cls: "tm dim" }), path("M1328 834h18m-5 -3.5l5 3.5l-5 3.5", "s1"));
   // map pocket
   o.push(rect(250, 986, 600, 140, "f s", 12), line(262, 998, 838, 998, "s1"), line(262, 1006, 838, 1006, "s1"));
   for (const x of [400, 550, 700]) o.push(line(x, 1012, x + 6, 1080, "s1 dim"));

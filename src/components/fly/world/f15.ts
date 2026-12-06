@@ -4,8 +4,9 @@
  * Local frame: meters, y up, ground at y = 0, origin on the ground under the aircraft's centre,
  * NOSE toward −z, wings spanning ±x (pilot's right = +x). Length 19.43 (radome tip z = −9.715,
  * stabilator tips z = +9.715), span 13.05, height 5.63 (top of the fin-tip fairings).
- * Parked: gear down and chocked, FOD covers in the intakes with REMOVE BEFORE FLIGHT streamers,
- * pins and pitot covers flagged, integral boarding ladder down on the left.
+ * Parked: gear down and chocked (nose-gear bay doors closed), FOD plugs seated in the intake lips with
+ * REMOVE BEFORE FLIGHT stencils and streamers, pins and pitot covers flagged, integral boarding ladder
+ * down on the left.
  *
  * Drawn like the site's hero jet: lofted rings + stringers, panel seams and hinge lines over solid
  * black occluders (hidden-line look). Per-vertex alpha: structure ≈ 0.85–1, seams ≈ 0.4–0.6,
@@ -410,6 +411,18 @@ function tubeJAtY(s: number, y: number) {
   }
   return (a + b) / 2;
 }
+/** Tube skin index j on the lower arc at lateral offset x (right 12…24, left 24…36) — for belly outlines. */
+function tubeJAtX(s: number, x: number) {
+  let a = 12;
+  let b = 24;
+  for (let k = 0; k < 30; k++) {
+    const m = (a + b) / 2;
+    if (tubeAt(s, m)[0] > Math.abs(x)) a = m;
+    else b = m;
+  }
+  const j = (a + b) / 2;
+  return x >= 0 ? j : 48 - j;
+}
 function inTube(p: V, m: number) {
   const s = p[2] + HALF;
   if (s < 0.05 || s > 17.9) return false;
@@ -637,7 +650,7 @@ function fuselage(L: Lines, S: Solids) {
       sg(L, add(sl0, [dx, dy, 0]), add(sl1, [dx, dy, 0]), 0.7);
     L.circle(sl0, 0.022, [1, 0, 0], [0, 1, 0], 10, 0.7);
     L.circle(sl1, 0.022, [1, 0, 0], [0, 1, 0], 10, 0.5);
-    streamer(L, add(sl0, [0, -0.022, 0.06]), 0.62, [0.03 * out, 0, 0.05], [0, 0, 1]);
+    streamer(L, add(sl0, [0, -0.022, 0.06]), 0.42, [0.02 * out, 0, 0.03], [HANG_FA[0] * out, 0, HANG_FA[2]]);
   }
 
   // dorsal spine: speed brake (hinged at its front edge), UHF/TACAN blades
@@ -691,26 +704,37 @@ function blade(L: Lines, S: Solids, p: V, h: number, c0: number, c1: number, dir
   S.quad(a, b, c, d);
 }
 
-/** Red "REMOVE BEFORE FLIGHT" streamer hanging from `top`: a ribbon `len` m long. */
+/**
+ * Streamer planes hang ~35° off the aircraft axes so every ribbon shows its width from the front, the
+ * side and the 3/4 views alike (never a hairline). HANG for spanwise-hung ribbons, HANG_FA for fore-aft;
+ * pass them through tf so the two sides mirror.
+ */
+const HANG: V = [Math.cos(35 * D2R), 0, Math.sin(35 * D2R)];
+const HANG_FA: V = [Math.sin(30 * D2R), 0, Math.cos(30 * D2R)];
+
+/**
+ * Red "REMOVE BEFORE FLIGHT" streamer hanging from `top`: a flat ribbon `length` m long (keep it
+ * 0.40–0.45), `w` wide across `across` (~1:6–1:8, like the real 2–3" flags). Constant width with only
+ * a hint of twist (≤ 15 % narrower at the hem, never crossing), square-cut end and a stitched hem, so
+ * it reads as a flag and not a spike.
+ */
 function streamer(L: Lines, top: V, length: number, sway: V, across: V, w = 0.05) {
-  const n = 9;
-  const cen: V[] = [];
-  for (let k = 0; k <= n; k++) {
-    const t = k / n;
-    cen.push(add(add(top, [0, -length * t, 0]), scl(sway, Math.sin(t * Math.PI * 0.5) * t)));
-  }
+  const n = 8;
+  const ax = unit(across);
   const e1: V[] = [];
   const e2: V[] = [];
-  cen.forEach((c, k) => {
-    const tw = Math.cos((k / n) * Math.PI * 0.55);
-    e1.push(add(c, scl(across, (w / 2) * tw)));
-    e2.push(add(c, scl(across, (-w / 2) * tw)));
-  });
-  pl(L, e1, 0.8);
-  pl(L, e2, 0.8);
-  sg(L, e1[0], e2[0], 0.8);
-  sg(L, e1[n], e2[n], 0.8);
-  for (const k of [2, 5]) sg(L, e1[k], e2[k], 0.3);
+  for (let k = 0; k <= n; k++) {
+    const t = k / n;
+    const c = add(add(top, [0, -length * t, 0]), scl(sway, t * t));
+    const half = (w / 2) * (1 - 0.15 * t * t);
+    e1.push(add(c, scl(ax, half)));
+    e2.push(add(c, scl(ax, -half)));
+  }
+  pl(L, e1, 0.55);
+  pl(L, e2, 0.55);
+  sg(L, e1[0], e2[0], 0.55);
+  sg(L, e1[n], e2[n], 0.55);
+  sg(L, mix(e1[0], e1[1], 0.45), mix(e2[0], e2[1], 0.45), 0.22);
 }
 
 function canopy(L: Lines) {
@@ -724,53 +748,48 @@ function canopy(L: Lines) {
     }
     return pts;
   };
-  /** Line along the skin at fixed u (one side), clipped to the glass. */
-  const along = (u: number, side: number, off: number, ds = 0.1) => {
+  /** Line along the skin at fixed u (one side), clipped to the glass and to [from, to]. */
+  const along = (u: number, side: number, off: number, from = 0, to = 99, ds = 0.1) => {
     const j = side > 0 ? jOfU(u) : 48 - jOfU(u);
-    const a = glassS0(u);
-    const b = glassS1(u);
+    const a = Math.max(glassS0(u), from);
+    const b = Math.min(glassS1(u), to);
     const n = Math.max(2, Math.ceil((b - a) / ds));
     return Array.from({ length: n + 1 }, (_, k) => tubeOn(lerp(a, b, k / n), j, off));
   };
+  /** Windscreen aft arch (the bow): it leans aft toward the crown, ~16° off vertical. */
+  const bowS = (u: number) => BOW + 0.18 * (1 - u);
   // frames: windscreen base, bow, canopy aft frame (doubled where the metal is thick)
   pl(L, across(glassS0, 0.004), 0.92);
-  pl(L, across(() => BOW - 0.04, 0.016), 0.92);
-  pl(L, across(() => BOW + 0.045, 0.016), 0.6);
+  pl(L, across((u) => bowS(u) - 0.04, 0.016), 0.92);
+  pl(L, across((u) => bowS(u) + 0.045, 0.016), 0.6);
   pl(L, across((u) => glassS1(u) - 0.12, 0.012), 0.5);
   pl(L, across(glassS1, 0.004), 0.92);
+  // glass: a few quiet form lines that stop at the bow, a faint centreline, one glint cluster
+  const glass = (u: number, side: number, al: number) => {
+    pl(L, along(u, side, 0.003, 0, bowS(u) - 0.075), al);
+    pl(L, along(u, side, 0.003, bowS(u) + 0.08), al);
+  };
+  glass(0, 1, 0.25);
+  for (let k = 0; k < 3; k++) {
+    // three short parallel strokes high on the left windscreen panel (the boarding side), aft of the HUD
+    const s0 = 4.98 + 0.042 * k;
+    const u0 = 0.41 - 0.012 * k;
+    const f = 1 - 0.28 * k;
+    // each stroke runs aft and down the panel — against the HUD combiners' lean, so it reads as a reflection
+    pl(L, Array.from({ length: 5 }, (_, q) => tubeOn(s0 + (0.068 * f * q) / 4, 48 - jOfU(u0 - 0.1 * f + (0.1 * f * q) / 4), 0.006)), 0.5 - 0.1 * k);
+  }
   for (const side of [1, -1]) {
     const j = side > 0 ? 12 : 36;
-    sg(L, tubeOn(BOW - 0.04, j, 0.016), tubeOn(BOW + 0.045, j, 0.016), 0.6);
+    sg(L, tubeOn(bowS(1) - 0.04, j, 0.016), tubeOn(bowS(1) + 0.045, j, 0.016), 0.6);
     // canopy rail from the bow to the aft frame, its lower lip and fastener row
     const ss = stations([BOW, glassS1(1)], 0.1);
     pl(L, ss.map((s) => tubeOn(s, j, 0.006)), 0.9);
     pl(L, ss.map((s) => add(tubeOn(s, j, 0.006), [0, -0.04, 0])), 0.38);
     rivets(L, ss.map((s) => add(tubeOn(s, j, 0.008), [0, -0.075, 0])), 0.014, 0.07, 0.2);
-    // glass form lines
-    for (const [u, al] of [
-      [0.18, 0.16],
-      [0.38, 0.26],
-      [0.58, 0.2],
-      [0.78, 0.3],
-      [0.93, 0.16],
-    ])
-      pl(L, along(u, side, 0.003), al);
-    // hatching: short parallel strokes on the windscreen and the canopy
-    for (const [s0, u0, al] of [
-      [4.95, 0.62, 0.34],
-      [5.06, 0.72, 0.2],
-      [5.66, 0.5, 0.34],
-      [5.8, 0.6, 0.2],
-    ]) {
-      const pts: V[] = [];
-      for (let k = 0; k <= 4; k++) {
-        const u = u0 - 0.035 * k;
-        pts.push(tubeOn(s0 + 0.075 * k, side > 0 ? jOfU(u) : 48 - jOfU(u), 0.006));
-      }
-      pl(L, pts, al);
-    }
+    // two glass form lines per side
+    glass(0.45, side, 0.15);
+    glass(0.85, side, 0.12);
   }
-  pl(L, along(0, 1, 0.003), 0.42);
 }
 
 function cockpit(L: Lines, S: Solids) {
@@ -805,14 +824,14 @@ function cockpit(L: Lines, S: Solids) {
   }
   pl(L, coam, 0.6);
   pl(L, coam.map((p) => [p[0], p[1] - 0.05, p[2] + 0.01] as V), 0.3);
-  // HUD: base, two combiner glasses
+  // HUD: base, two combiner glasses leaning aft (tops ≥ 4 cm under the windscreen)
   const hb = 2.99;
   pl(L, [[-0.1, hb, Z(gz - 0.18)], [0.1, hb, Z(gz - 0.18)], [0.1, hb + 0.06, Z(gz - 0.12)], [-0.1, hb + 0.06, Z(gz - 0.12)]], 0.55, true);
   for (const dz of [0, 0.035]) {
-    const a: V = [-0.085, hb + 0.06, Z(gz - 0.07 + dz)];
-    const b: V = [0.085, hb + 0.06, Z(gz - 0.07 + dz)];
-    const c: V = [0.085, hb + 0.27, Z(gz + 0.03 + dz)];
-    const d: V = [-0.085, hb + 0.27, Z(gz + 0.03 + dz)];
+    const a: V = [-0.08, hb + 0.06, Z(gz - 0.08 + dz)];
+    const b: V = [0.08, hb + 0.06, Z(gz - 0.08 + dz)];
+    const c: V = [0.08, hb + 0.165, Z(gz + 0.01 + dz)];
+    const d: V = [-0.08, hb + 0.165, Z(gz + 0.01 + dz)];
     pl(L, [a, b, c, d], dz ? 0.4 : 0.7, true);
   }
   // ACES II seat
@@ -821,20 +840,22 @@ function cockpit(L: Lines, S: Solids) {
   const back = (y: number) => Z(sb + (y - 2.55) * lean);
   const sw = 0.24;
   pl(L, [[-sw, 2.55, back(2.55)], [-sw, 3.12, back(3.12)], [sw, 3.12, back(3.12)], [sw, 2.55, back(2.55)]], 0.5);
-  // headrest / parachute container
+  // headrest / parachute container (top ≥ 4 cm under the canopy)
+  const ht = 3.28;
+  const hd = 0.1;
   const hr: [number, number][] = [
     [-0.17, 3.1],
-    [-0.17, 3.33],
-    [0.17, 3.33],
+    [-0.17, ht],
+    [0.17, ht],
     [0.17, 3.1],
   ];
   pl(L, hr.map(([x, y]) => [x, y, back(y) - 0.04] as V), 0.78, true);
-  pl(L, hr.map(([x, y]) => [x, y, back(y) + 0.14] as V), 0.4, true);
-  for (const [x, y] of hr) sg(L, [x, y, back(y) - 0.04], [x, y, back(y) + 0.14], 0.4);
-  sg(L, [-0.17, 3.24, back(3.24) - 0.045], [0.17, 3.24, back(3.24) - 0.045], 0.35);
-  S.quad([-0.17, 3.1, back(3.1) - 0.04], [0.17, 3.1, back(3.1) - 0.04], [0.17, 3.33, back(3.33) - 0.04], [-0.17, 3.33, back(3.33) - 0.04]);
-  // catapult rails, side bucket, ejection handle
-  for (const x of [-0.12, 0.12]) sg(L, [x, 2.6, back(2.6) + 0.12], [x, 3.36, back(3.36) + 0.16], 0.4);
+  pl(L, hr.map(([x, y]) => [x, y, back(y) + hd] as V), 0.4, true);
+  for (const [x, y] of hr) sg(L, [x, y, back(y) - 0.04], [x, y, back(y) + hd], 0.4);
+  sg(L, [-0.17, 3.215, back(3.215) - 0.045], [0.17, 3.215, back(3.215) - 0.045], 0.35);
+  S.quad([-0.17, 3.1, back(3.1) - 0.04], [0.17, 3.1, back(3.1) - 0.04], [0.17, ht, back(ht) - 0.04], [-0.17, ht, back(ht) - 0.04]);
+  // catapult rails (ending under the headrest top), side bucket, ejection handle
+  for (const x of [-0.12, 0.12]) sg(L, [x, 2.6, back(2.6) + 0.12], [x, 3.22, back(3.22) + 0.145], 0.4);
   pl(L, [[-0.11, 2.75, Z(6.5)], [-0.1, 2.83, Z(6.47)], [0.1, 2.83, Z(6.47)], [0.11, 2.75, Z(6.5)]], 0.6);
   // aft bulkhead behind the seat
   S.quad([-w, fl, Z(s1)], [w, fl, Z(s1)], [w, 3.05, Z(s1)], [-w, 3.05, Z(s1)]);
@@ -877,8 +898,9 @@ function intake(L: Lines, S: Solids, tf: Tf, side: number, texts: TextItem[]) {
     const y = g.ytp - 0.06 - d * 0.12;
     sg(L, tf([g.xin + 0.045, y, face(y, d)]), tf([g.xout - 0.045, y, face(y, d)]), al);
   }
-  // FOD cover, inset 0.42 m, parallel to the raked face
-  const ins = 0.42;
+  // FOD cover (intake plug) seated just inside the lip, parallel to the raked face, so its stencil
+  // reads whole from up to ~80° off the intake axis
+  const ins = 0.08;
   const cov = rrect(g.cx, g.cy, g.hw - 0.045, g.hh - 0.045, 0.05, 8, 10, 3).map(([x, y]) => tf([x, y, face(y, ins)]));
   cap(S, cov);
   pl(L, cov, 0.58, true);
@@ -891,15 +913,18 @@ function intake(L: Lines, S: Solids, tf: Tf, side: number, texts: TextItem[]) {
     pl(L, [tf([hx - 0.07, y0, face(y0, ins - 0.01)]), tf([hx - 0.07, y1, face(y1, ins - 0.03)]), tf([hx + 0.07, y1, face(y1, ins - 0.03)]), tf([hx + 0.07, y0, face(y0, ins - 0.01)])], 0.5);
   }
   const ty = g.cy - 0.1;
-  texts.push({ text: "REMOVE BEFORE FLIGHT", position: tf([g.cx, ty, face(ty, ins) - 0.045]), rotationY: Math.PI, height: 0.05, alpha: 0.85, style: "sans" });
-  // streamer from the cover's lower outboard corner, out over the lip
+  // stencil: a vertical plane just in front of the raked cover, 1 cm (bottom) to 4 cm (top) behind the lip
+  texts.push({ text: "REMOVE BEFORE FLIGHT", position: tf([g.cx, ty, face(ty, ins) - 0.052]), rotationY: Math.PI, height: 0.045, alpha: 0.85, style: "sans" });
+  // streamer on a lanyard from the cover's lower outboard corner, over the bottom lip
   {
     const x = g.xout - 0.2;
-    const a: V = [x, g.ybt + 0.12, face(g.ybt + 0.12, ins - 0.01)];
-    const b: V = [x, g.ybt + 0.01, Z(LIP + RAKE + 0.01)];
-    const w = 0.05;
-    for (const dx of [-w / 2, w / 2]) sg(L, tf([a[0] + dx, a[1], a[2]]), tf([b[0] + dx, b[1], b[2]]), 0.8);
-    streamer(L, tf(b), 0.72, tf([0.05, 0, 0.05]), [1, 0, 0]);
+    const cord: V[] = [
+      [x, g.ybt + 0.1, face(g.ybt + 0.1, ins - 0.012)],
+      [x, g.ybt + 0.032, face(g.ybt + 0.032, -0.006)],
+      [x, g.ybt - 0.012, Z(LIP + RAKE - 0.012)],
+    ];
+    pl(L, cord.map(tf), 0.5);
+    streamer(L, tf(cord[2]), 0.42, tf([0.015, 0, -0.02]), tf(HANG), 0.07);
   }
   // splitter-plate bleed perforations
   for (let r = 0; r < 5; r++)
@@ -1071,16 +1096,13 @@ function wing(L: Lines, S: Solids, tf: Tf) {
   };
   surf(1.95, 3.95, 0.86);
   surf(4.06, 5.74, 0.62);
-  // upper-surface access panels (fuel / systems), formation-light strip
-  for (const [u0, u1, a, b] of [
-    [2.25, 2.95, 0.24, 0.44],
-    [3.25, 3.95, 0.26, 0.46],
-    [4.25, 4.85, 0.3, 0.5],
-    [2.35, 3.6, 0.5, 0.6],
-    [5.05, 5.45, 0.34, 0.52],
-  ])
-    foilPanel(L, wingFoil, u0, u1, a, b, 1, 0.26, tf, 0.13);
-  foilPanel(L, wingFoil, 2.6, 3.4, 0.3, 0.44, -1, 0.22, tf);
+  // fuel / systems access panels: one spanwise band in the wing box between the spars, two rib bays
+  // each, the gaps straddling the ribs (every 0.48 m from the root); formation-light strip outboard
+  for (let k = 0; k < 3; k++) {
+    const u0 = WING.root + 0.48 * (1 + 2 * k);
+    foilPanel(L, wingFoil, u0 + 0.04, u0 + 0.92, 0.22, 0.44, 1, 0.2, tf, 0.1);
+  }
+  foilPanel(L, wingFoil, WING.root + 0.52, WING.root + 1.4, 0.22, 0.44, -1, 0.2, tf);
   foilPanel(L, wingFoil, 5.55, 5.61, 0.22, 0.5, 1, 0.55, tf);
   // wingtip position light
   const wt = foilPt(wingFoil, WING.tip, 0.1, 1);
@@ -1131,7 +1153,7 @@ function pylon(L: Lines, S: Solids, tf: Tf) {
     sg(L, tf([x + dx, ry + 0.035, r0]), tf([x + dx * 0.5, ry + 0.06, r0 + 0.2]), 0.4);
   }
   // RBF pin streamer from the rail
-  streamer(L, tf([x + 0.15, ry - 0.035, Z(11.4)]), 0.45, [0.02, 0, 0.04], [0, 0, 1]);
+  streamer(L, tf([x + 0.15, ry - 0.035, Z(11.4)]), 0.4, tf([0.02, 0, 0.03]), tf(HANG_FA));
 }
 
 function stab(L: Lines, S: Solids, tf: Tf) {
@@ -1288,7 +1310,7 @@ function mainGear(L: Lines, S: Solids, tf: Tf) {
   pl(L, [P([sx + 0.07, 1.4, Z(G.s - 0.12)]), P([sx + 0.07, 0.98, Z(G.s - 0.02)]), P([sx + 0.06, 0.62, Z(G.s + 0.03)]), P([G.x - G.w * 0.45, 0.56, Z(G.s + 0.02)])], 0.3);
   // gear pin streamer on the side brace
   const pin = P([sx - 0.16, 1.27, Z(G.s - 0.08)]);
-  streamer(L, pin, 0.55, [0.0, 0, 0.06], [1, 0, 0]);
+  streamer(L, pin, 0.4, [0, 0, 0.04], tf(HANG), 0.06);
   // chocks fore and aft, joined by a rope round the outboard side
   const reach = Math.sqrt(G.r * G.r - (G.r - 0.12) ** 2);
   const x0 = G.x - 0.21;
@@ -1335,18 +1357,18 @@ function noseGear(L: Lines, S: Solids) {
     L.circle(c, r * 0.55, [1, 0, 0], [0, 1, 0], 10, 0.4);
     sg(L, [0, y, Z(G.s - 0.12)], c, 0.4);
   }
-  // gear doors, hanging and splayed
-  for (const sd of [1, -1]) {
-    const a: V = [sd * 0.26, 1.63, Z(4.6)];
-    const b: V = [sd * 0.26, 1.63, Z(5.9)];
-    const c: V = [sd * 0.32, 1.27, Z(5.82)];
-    const d: V = [sd * 0.32, 1.27, Z(4.7)];
-    pl(L, [a, b, c, d], 0.75, true);
-    pl(L, [mix(a, d, 0.5), mix(b, c, 0.5)], 0.25);
-    S.quad(a, b, c, d);
-  }
+  // bay doors closed after extension (the bay outline is drawn with the fuselage): centre split,
+  // and the slot the strut passes through
+  const belly = (s: number, x: number) => tubeOn(s, tubeJAtX(s, x), 0.004);
+  const slot = { s: G.s - 0.08, hs: 0.17, hx: 0.085 };
+  for (const [a, b] of [
+    [4.52, slot.s - slot.hs],
+    [slot.s + slot.hs, 6.0],
+  ])
+    pl(L, Array.from({ length: 6 }, (_, k) => belly(lerp(a, b, k / 5), 0)), 0.36);
+  pl(L, rrect(slot.s, 0, slot.hs, slot.hx, 0.04, 4, 2, 3).map(([s, x]) => belly(s, x)), 0.6, true);
   // pin streamer, chocks
-  streamer(L, [0.075, 1.12, Z(G.s - 0.06)], 0.5, [0.04, 0, 0.03], [0, 0, 1]);
+  streamer(L, [0.075, 1.12, Z(G.s - 0.06)], 0.4, [0.03, 0, 0.02], HANG_FA, 0.06);
   const reach = Math.sqrt(G.r * G.r - (G.r - 0.1) ** 2);
   chock(L, S, -0.17, 0.17, G.s - reach, 1);
   chock(L, S, -0.17, 0.17, G.s + reach, -1);

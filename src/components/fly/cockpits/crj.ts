@@ -9,12 +9,15 @@
  * left and the right-hand side window swings out toward you: you are in the right seat.
  *
  * Layout (viewBox 1920×1080):
- *   y   0–68   lower edge of the overhead panel (switch rows) between the windscreen headers
+ *   y   0–61   lower edge of the overhead panel (switch rows) between the windscreen headers
  *   y  70–530  windscreens (transparent): left (partial) | centre post + standby compass | right,
- *              captain side-window sliver, FO direct-vision window with its sliding sash
+ *              captain side-window sliver, FO direct-vision window with its sliding sash (sills at
+ *              panel-y 550, clear of the glareshield)
  *   y 530–653  glareshield: MC/MW · DCP · flight control panel (FCP) · DCP · MW/MC
  *   y 660–898  six Pro Line 4 displays: PFD1 MFD1 | ED1 ED2 | MFD2 PFD2
- *   y 898–1080 RTUs, clocks, pedestal (FMS CDUs, spoiler / thrust / flap levers), both yokes
+ *   y 898–1080 RTUs, clocks, pedestal (FMS CDUs behind a 1.25× throttle quadrant), right side console
+ *              with the oxygen-mask box, the captain's wheel (0.85) and the FO's own wheel (1.08, the
+ *              nearest object, cropped by the bottom edge)
  *
  * Live hooks: two attitude groups (+ data-ppd), roll pointers ("turn"), VSI pointers ("vsi"),
  * rotating HSI / map compass cards ("hdg", from 0 to −360), N1 ("rpm") and ITT ("man") needles,
@@ -153,17 +156,26 @@ const WR: P2[] = [P(CL + 18, 560, 1.3), P(1520, 560, 1.3), P(1520, 142, 0.8), P(
 const WLb = { br: P(CL - 18, 560, 1.3), bl: P(40, 560, 1.3), tl: P(40, 142, 0.8), tr: P(CL - 18, 142, 0.8) };
 const wlCut = atX(WLb.bl, WLb.tl, 0);
 const WL: P2[] = [WLb.br, WLb.bl, wlCut, [0, WLb.tr[1]], WLb.tr];
-// FO direct-vision window on the right sidewall (swings out toward the viewer)
-const dvFB = P(1560, 575, 1.25);
+// FO direct-vision window on the right sidewall (swings out toward the viewer). The side-window sills sit
+// at panel-y 550, above the glareshield top (560 at the back, 572 at the lip), so a sill never meets it.
+const SILL = 550;
+const dvFB = P(1560, SILL, 1.25);
 const dvFT = P(1560, 150, 0.78);
-const dvSill = atX(dvFB, P(1560, 575, 0.62), 1920);
+const dvSill = atX(dvFB, P(1560, SILL, 0.62), 1920);
 const dvTop = atY(dvFT, P(1560, 150, 0.65), 0);
 const DV: P2[] = [dvFB, dvSill, [1920, 0], dvTop, dvFT];
 // captain's side window: a sliver at the left edge
-const slFB = P(0, 575, 1.25);
+const slFB = P(0, SILL, 1.25);
 const slTop = atX(slFB, P(0, 150, 0.78), 0);
-const slSill = atX(slFB, P(0, 575, 0.62), 0);
+const slSill = atX(slFB, P(0, SILL, 0.62), 0);
 const SL: P2[] = [slFB, slSill, slTop];
+
+// bottom edge of the overhead panel, and the windscreen-header trim it lines up with (9 px above the glass)
+const OH_BOT = 61;
+// the FO's own control wheel: the nearest object in the frame, cropped by the bottom edge. Its right grip
+// stays left of x ≈ 1555 so phones (which see about x 360–1560) keep the whole wheel, and its left grip
+// passes 11–17 px clear of RTU 2 and its selector panel.
+const FO_YOKE = { cx: 1379, cy: 1056, s: 1.08 };
 
 const GS_LIP = P(0, 572, 0.95)[1]; // front lip of the glareshield
 const GS_BOT = P(0, 642, 0.95)[1]; // bottom of the glareshield face
@@ -194,7 +206,6 @@ function windows() {
   // window edges (only the real ones — never the canvas border)
   o.push(path(rounded([[0, WLb.tr[1]], WLb.tr, WLb.br, WLb.bl, wlCut], [0, 18, 10, 12, 0], false), "s"));
   o.push(path(rounded(WR, rWR), "s"));
-  o.push(path(rounded([dvTop, dvFT, dvFB, dvSill], [0, 18, 12, 0], false), "s"));
   o.push(path(rounded([slTop, slFB, slSill], [0, 8, 0], false), "s"));
 
   // posts: twin flange lines + a rivet row
@@ -214,9 +225,9 @@ function windows() {
   o.push(rivets([...range(14, 350, 24), ...range(1112, hx1, 24)].map((x): P2 => [x, 53]), 1.3));
   o.push(path(hseg(10, 306, 34) + hseg(10, 306, 40), "s1"), hrun(1124, hx1 - 12, 34, "s1"), hrun(1124, hx1 - 12, 40, "s1"));
   o.push(path(rrect(1112, 29, 12, 16, 3) + rrect(hx1 - 18, 29, 12, 16, 3) + rrect(306, 29, 12, 16, 3), "f s1"));
-  // header + glareshield-back trims
-  o.push(hrun(0, atY(dvFT, dvTop, 59)[0] - 8, 59, "s1"), hrun(WLb.bl[0] - 34, P(1540, 560, 1.3)[0], 537, "s1"));
-  o.push(rivets([...range(12, 370, 26), ...range(1100, WR[2][0] - 14, 26)].map((x): P2 => [x, 64.5]), 1.2));
+  // header + glareshield-back trims (the header trim continues the overhead panel's bottom edge)
+  o.push(hrun(0, atY(dvFT, dvTop, OH_BOT)[0] - 8, OH_BOT, "s1"), hrun(WLb.bl[0] - 34, P(1540, 560, 1.3)[0], 537, "s1"));
+  o.push(rivets([...range(12, 370, 26), ...range(1100, WR[2][0] - 14, 26)].map((x): P2 => [x, 65.5]), 1.2));
 
   // parked wipers lying on the glass
   const wiper = (pv: P2, tip: P2) => {
@@ -231,13 +242,14 @@ function windows() {
   const toX0 = (a: P2, b: P2) => atX(a, b, 0);
   o.push(path(rounded(offsetOpen([[0, WLb.tr[1]], WLb.tr, WLb.br, WLb.bl, wlCut], 15, toX0, toX0), [0, 12, 6, 8, 0], false), "s1 dim"));
 
-  // DV window: the sliding sash is a solid frame band (it hides the world) with its latch handle on it
+  // DV window: the sliding sash is a solid band flush with the window frame (no glass strip outside it,
+  // so no world can flicker round it), with its latch handle on it
   const dvEdge: P2[] = [dvTop, dvFT, dvFB, dvSill];
   const cut = (y0: boolean) => (a: P2, b: P2) => (y0 ? atY(a, b, 0) : atX(a, b, 1920));
-  const sOut = offsetOpen(dvEdge, -13, cut(true), cut(false));
   const sIn = offsetOpen(dvEdge, -31, cut(true), cut(false));
-  o.push(path(rounded([...sOut, ...[...sIn].reverse()], [0, 14, 11, 0, 0, 7, 5, 0]), "f"));
-  o.push(path(rounded(sOut, [0, 14, 11, 0], false), "s1"), path(rounded(sIn, [0, 7, 5, 0], false), "s"));
+  // same corner radii as the window hole (18 top, 12 bottom) outside, and as the inner stroke inside
+  o.push(path(rounded([...dvEdge, ...[...sIn].reverse()], [0, 18, 12, 0, 0, 5, 7, 0]), "f"));
+  o.push(path(rounded(dvEdge, [0, 18, 12, 0], false), "s"), path(rounded(sIn, [0, 7, 5, 0], false), "s"));
   // sash rivets + handle (low on the front member) + latch
   const sMid = offsetOpen(dvEdge, -22, cut(true), cut(false));
   const rv = [0.42, 0.52, 0.62, 0.72, 0.82, 0.92].map((t) => lerp(sMid[2], sMid[1], t));
@@ -268,13 +280,13 @@ function compass(cx: number, y: number) {
 
 function overhead() {
   const o: string[] = [];
-  const yB = 67.5, lip = 58;
+  const yB = OH_BOT;
   const mb = [385, 487, 590, 685, 785, 880, 983, 1085];
   const X = (b: number, y: number) => ray(b, yB, y);
   o.push(path(poly([[X(385, 0), 0], [X(1085, 0), 0], [1085, yB], [385, yB]]), "f"));
   o.push(path(`M${q(X(385, 0))} 0L385 ${yB}H1085L${q(X(1085, 0))} 0`, "s"));
-  o.push(path(hseg(X(385, lip), X(1085, lip), lip) + hseg(X(385, 32), X(1085, 32), 32) + hseg(X(385, 6), X(1085, 6), 6), "s1"));
-  o.push(path(mb.slice(1, -1).map((b) => seg([X(b, lip), lip], [X(b, 0), 0])).join(""), "s1"));
+  o.push(path(hseg(X(385, 32), X(1085, 32), 32) + hseg(X(385, 6), X(1085, 6), 6), "s1"));
+  o.push(path(mb.slice(1, -1).map((b) => seg([b, yB], [X(b, 0), 0])).join(""), "s1"));
 
   const item = (k: string, x: number, y: number) => {
     switch (k) {
@@ -325,7 +337,7 @@ function fcp(x: number, y: number, w: number, h: number) {
   // centre: selected-value readouts over the AP / YD engage bar
   const cx = x + w / 2;
   const win = (wx: number, ww: number, name: string, v: string) => o.push(lbl(wx + ww / 2, y + 7.5, name, 5.5), rect(wx, y + 12, ww, 13, "scr s1", 2), tx(wx + ww / 2, y + 18.8, v, 8));
-  win(cx - 112, 52, "SPD", "290");
+  win(cx - 112, 52, "SPD", "250");
   win(cx - 54, 50, "HDG", "080");
   win(cx + 2, 54, "ALT", "FL370");
   win(cx + 62, 50, "V/S", "+0");
@@ -415,8 +427,8 @@ function pfd(x: number, y: number, w: number, h: number) {
   o.push(path(`M${q(cx)} ${q(cy)}L${q(cx - 34)} ${q(cy + 12)}H${q(cx - 20)}L${q(cx)} ${q(cy + 5)}L${q(cx + 20)} ${q(cy + 12)}H${q(cx + 34)}Z`, "f s"));
   o.push(path(`M${q(cx - 33)} ${q(cy + 3)}L${q(cx)} ${q(cy - 8)}L${q(cx + 33)} ${q(cy + 3)}`, "s1"));
 
-  // speed tape
-  const IAS = 290;
+  // speed tape: FL370 at M.77 is 250 KIAS (CRJ200 / CL850 Mmo is M.85); story.ts drives the live readout
+  const IAS = 250;
   const sp: string[] = [], sl: string[] = [];
   for (let v = IAS - 60; v <= IAS + 60; v += 5) {
     const yy = cy - (v - IAS);
@@ -426,8 +438,8 @@ function pfd(x: number, y: number, w: number, h: number) {
   }
   o.push(rect(sx, top, sw, bot - top, "s1", 2), path(sp.join(""), "s1"), ...sl);
   o.push(path(vseg(sx + sw - 2, cy - 11, cy - 25) + `M${q(sx + sw - 5)} ${q(cy - 21)}L${q(sx + sw - 2)} ${q(cy - 25)}L${q(sx + sw + 1)} ${q(cy - 21)}`, "s"));
-  o.push(path(`M${q(sx - 1)} ${q(cy - 10)}H${q(sx + sw - 3)}L${q(sx + sw + 4)} ${q(cy)}L${q(sx + sw - 3)} ${q(cy + 10)}H${q(sx - 1)}Z`, "f s"), ro(sx + sw / 2 - 1, cy, "290", "ias", 12));
-  o.push(tx(sx + sw / 2, y + 11, "290", 8), tx(sx + sw / 2, bot + 9, "M.77", 7.5));
+  o.push(path(`M${q(sx - 1)} ${q(cy - 10)}H${q(sx + sw - 3)}L${q(sx + sw + 4)} ${q(cy)}L${q(sx + sw - 3)} ${q(cy + 10)}H${q(sx - 1)}Z`, "f s"), ro(sx + sw / 2 - 1, cy, String(IAS), "ias", 12));
+  o.push(tx(sx + sw / 2, y + 11, String(IAS), 8), tx(sx + sw / 2, bot + 9, "M.77", 7.5));
 
   // altitude tape + selected altitude + baro
   const ALT = 37000;
@@ -522,11 +534,13 @@ function mfd(x: number, y: number, w: number, h: number, seed: number, flip: boo
   o.push(path(vseg(cx, ac - 10, ac + 10) + `M${q(cx - 10)} ${q(ac)}L${q(cx)} ${q(ac - 3)}L${q(cx + 10)} ${q(ac)}` + hseg(cx - 4.5, cx + 4.5, ac + 9), "s"));
   // heading box + lubber
   o.push(rect(cx - 17, y + 4, 34, 15, "f s", 2), ro(cx, y + 11.5, "080", "hdg", 9), path(`M${q(cx)} ${q(ac - R - 1)}l-4 -5.5h8z`, "f s1"));
-  // data blocks
-  o.push(tx(x + 6, y + 10, "GS 476", 7.5, "start"), tx(x + 6, y + 21, "TAS 488", 7, "start", "tm dim"));
+  // data blocks: M.77 at FL370 is TAS 442; with 270/85 on an 080 heading that's a tailwind, GS 525
+  o.push(tx(x + 6, y + 10, "GS 525", 7.5, "start"), tx(x + 6, y + 21, "TAS 442", 7, "start", "tm dim"));
   o.push(tx(x + w - 6, y + 10, "CRG", 7.5, "end"), tx(x + w - 6, y + 21, "42.0 NM", 7, "end", "tm dim"));
-  const wa: P2 = [x + 14, y + h - 40];
-  o.push(path(seg(polar(wa[0], wa[1], 9, 90 + 180), polar(wa[0], wa[1], 9, 90)) + `M${q(wa[0] + 5)} ${q(wa[1] - 3.5)}L${q(wa[0] + 9)} ${q(wa[1])}L${q(wa[0] + 5)} ${q(wa[1] + 3.5)}`, "s1"), tx(x + 6, y + h - 28, "270/85", 7, "start", "tm dim"));
+  // wind arrow (heading-up): 270/85 on an 080 heading blows from behind, 10° right of the nose
+  const wa: P2 = [x + 14, y + h - 45], wd = 10;
+  const wt = polar(wa[0], wa[1], 9, wd);
+  o.push(path(seg(polar(wa[0], wa[1], 9, wd + 180), wt) + `M${xy(polar(wt[0], wt[1], 5, wd + 148))}L${xy(wt)}L${xy(polar(wt[0], wt[1], 5, wd + 212))}`, "s1"), tx(x + 6, y + h - 28, "270/85", 7, "start", "tm dim"));
   o.push(tx(x + 6, y + h - 12, "TFC", 7, "start", "tm dim"), tx(x + w - 6, y + h - 12, "WX +T", 7, "end", "tm dim"));
   return o.join("");
 }
@@ -540,7 +554,8 @@ function dial(cx: number, cy: number, r: number, name: string, v: number, readou
   return (
     path(arc(cx, cy, r, a0, a1), "s1") +
     path(ticks, "s1") +
-    line(...polar(cx, cy, r - 2, a1), ...polar(cx, cy, r + 5, a1), "s3") +
+    // redline: a short radial standing outside the arc, so it never reads as a second needle
+    line(...polar(cx, cy, r + 1.5, a1), ...polar(cx, cy, r + 6.5, a1), "s") +
     g({ "data-needle": name, "data-cx": cx, "data-cy": cy, "data-from": a0, "data-to": a1, transform: `rotate(${q(a0 + (a1 - a0) * v)} ${q(cx)} ${q(cy)})` }, line(cx, cy, cx, cy - r + 3, "s")) +
     circle(cx, cy, 2.2, "f s1") +
     (name === "rpm" ? path(`M${xy(polar(cx, cy, r + 1.5, a0 + (a1 - a0) * 0.9))}L${xy(polar(cx, cy, r + 7, a0 + (a1 - a0) * 0.9 - 6))}L${xy(polar(cx, cy, r + 7, a0 + (a1 - a0) * 0.9 + 6))}Z`, "s1") : "") +
@@ -665,7 +680,8 @@ function selector(cx: number, cy: number, name: string) {
 
 function lowerPanels() {
   const o: string[] = [];
-  const r1x = X_MFD1 + 18, r2x = X_MFD2 - 4;
+  // RTU 2 sits close to the pedestal so the FO wheel's left grip passes clear of its knob and selectors
+  const r1x = X_MFD1 + 18, r2x = 1014;
   o.push(rtu(r1x, 908, 180, 50, [["COM1", "121.900", "118.70"], ["NAV1", "110.30", "113.50"], ["ATC", "4271", "TA/RA"]]));
   o.push(rtu(r2x, 908, 180, 50, [["COM2", "134.850", "121.50"], ["NAV2", "112.60", "115.20"], ["ADF", "359", "ANT"]]));
   for (const px of [r1x, r2x]) {
@@ -676,17 +692,22 @@ function lowerPanels() {
   o.push(clock(c1, 934, 24), clock(c2, 934, 24));
   for (const c of [c1, c2]) o.push(pb(c - 25, 967, 23, 11, "CHR", false, 5.5), pb(c + 2, 967, 23, 11, "ET", false, 5.5));
   // knee-panel lower edges: below them is the dark foot well
-  o.push(path(`M20 1030H${q(r1x + 180)}Q556 1030 556 1024`, "s"), path(`M1004 1024Q1004 1030 ${q(r2x)} 1030H1540`, "s"));
+  o.push(path("M20 1030H546Q556 1030 556 1020", "s"), path("M1004 1020Q1004 1030 1014 1030H1540", "s"));
   for (const fx of [r1x + 14, r1x + 166, r2x + 14, r2x + 166]) o.push(screw(fx, 1022, 2.6));
-  // panel / flood light rheostats in the strips beside the pedestal
-  for (const kx of [(r1x + 180 + 556) / 2, (1004 + r2x) / 2]) {
+  // panel / flood light rheostats: beside the pedestal on the left, in the open bay between the FO wheel's
+  // left grip and the clock on the right
+  for (const kx of [(r1x + 180 + 556) / 2, 1314]) {
     o.push(cknob(kx, 934, 10, 30), lbl(kx, 916, "PNL", 5.5), cknob(kx, 984, 10, -60), lbl(kx, 966, "FLOOD", 5.5));
   }
   return o.join("");
 }
 
+/**
+ * FMS CDU on the forward pedestal: bezel, screen, line-select keys, MSG / EXEC lamps. Its keypad sits
+ * below the throttle-quadrant cover, which hides it, so only what shows above the cover is drawn.
+ */
 function cdu(x: number, y: number, w: number, title: string, rows: [string, string][]) {
-  const o: string[] = [rect(x, y, w, 230, "f s", 7)];
+  const o: string[] = [rect(x, y, w, 1052 - y, "f s", 7)];
   const sx = x + 30, sw = w - 60, sy = y + 8, sh = 78;
   o.push(rect(sx, sy, sw, sh, "scr s1", 3), tx(sx + sw / 2, sy + 8, title, 7.5));
   const ly = (i: number) => sy + 20 + i * 12;
@@ -694,78 +715,76 @@ function cdu(x: number, y: number, w: number, title: string, rows: [string, stri
   o.push(path(range(0, rows.length - 1, 1).map((i) => rrect(x + 9, ly(i) - 3, 15, 7, 1.5) + rrect(x + w - 24, ly(i) - 3, 15, 7, 1.5)).join(""), "s1"));
   // annunciators above the line-select keys
   o.push(path(rrect(x + 7, y + 10, 19, 9, 2) + rrect(x + w - 26, y + 10, 19, 9, 2), "s1"), lbl(x + 16.5, y + 14.6, "MSG", 4.8), lbl(x + w - 16.5, y + 14.6, "EXEC", 4.8));
-  // function keys + keypad
-  const keys = ["INIT", "RTE", "DEP", "LEGS", "PERF", "PROG"];
-  const kw = (w - 24) / 6;
-  o.push(path(keys.map((_, i) => rrect(x + 12 + i * kw + 1, y + 94, kw - 2, 12, 2)).join(""), "s1"));
-  keys.forEach((k, i) => o.push(tx(x + 12 + i * kw + kw / 2, y + 100.2, k, 5.2, "middle", "tm dim")));
-  const pad: string[] = [];
-  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  let li = 0;
-  for (let r = 0; r < 4; r++)
-    for (let c = 0; c < 6; c++) {
-      const kx = x + 30 + c * ((w - 60) / 6), ky = y + 113 + r * 15;
-      pad.push(rrect(kx + 2, ky, (w - 60) / 6 - 4, 11, 2));
-      o.push(tx(kx + (w - 60) / 12, ky + 5.8, letters[li++ % 26], 5.5, "middle", "tm dim"));
-    }
-  o.push(path(pad.join(""), "s1"));
   return o.join("");
 }
 
 function pedestal() {
   const o: string[] = [];
-  o.push(path("M556 1080V908Q556 902 562 902H998Q1004 902 1004 908V1080", "s"));
+  // the pedestal hangs from the EICAS bay's lower edge (no top stroke of its own: three bold lines in 8 px read as a bar)
+  o.push(path(vseg(556, DY + DH + 29, 1080) + vseg(1004, DY + DH + 29, 1080), "s"));
   o.push(
-    cdu(562, 906, 212, "ACT RTE 1 LEGS   1/2", [["078°", "42 NM"], ["CRG", "290/FL370"], ["091°", "61 NM"], ["OMN", "290/FL370"], ["<RTE 2", "RTE DATA>"]]),
-    cdu(786, 906, 212, "PROGRESS   1/3", [["TO  CRG", "DTG 42"], ["ETA 1432Z", "FUEL 11.8"], ["NEXT OMN", "DTG 103"], ["ETA 1441Z", "FUEL 11.5"], ["<POS REF", "NAV STAT>"]]),
+    cdu(568, 912, 206, "ACT RTE 1 LEGS   1/2", [["078°", "42 NM"], ["CRG", ".77/FL370"], ["091°", "61 NM"], ["OMN", ".77/FL370"], ["<RTE 2", "RTE DATA>"]]),
+    cdu(786, 912, 206, "PROGRESS   1/3", [["TO  CRG", "DTG 42"], ["ETA 1432Z", "FUEL 11.8"], ["NEXT OMN", "DTG 103"], ["ETA 1441Z", "FUEL 11.5"], ["<POS REF", "NAV STAT>"]]),
   );
   o.push(quadrant());
   return o.join("");
 }
 
-/** Throttle quadrant in the foreground: curved housing, slots running to the vanishing point, four levers. */
+/**
+ * Throttle quadrant: the nearest thing on the pedestal, so it is drawn at 1.25× panel scale and cropped by
+ * the bottom edge. A curved cover (sides running to the vanishing point) hides the CDU keypads; the four
+ * levers stand against that plain cover, so no lever outline crosses a key or a label.
+ */
 function quadrant() {
   const o: string[] = [];
-  const x0 = 636, x1 = 924, yE = 1058, yC = 1026; // housing top: quadratic from (x0,yE) via (780,yC) to (x1,yE)
+  const S = 1.25;
+  const x0 = 598, x1 = 962, xm = (x0 + x1) / 2, yE = 1034, yC = 990; // cover top: quadratic (x0,yE) → (xm,yC) → (x1,yE)
   const topY = (x: number) => {
     const t = (x - x0) / (x1 - x0);
     return yE - 2 * (yE - yC) * t * (1 - t);
   };
-  o.push(path(`M${x0} ${yE}Q780 ${yC} ${x1} ${yE}L${q(ray(x1, yE, 1080))} 1080H${q(ray(x0, yE, 1080))}Z`, "f s"));
-  o.push(path(`M${x0 + 6} ${yE + 6}Q780 ${yC + 6} ${x1 - 6} ${yE + 6}`, "s1"));
-  const xs = [688, 752, 808, 872];
-  const slotTop = (x: number) => topY(x) + 4;
-  const slot = (x: number) => {
-    const a: P2 = [x, slotTop(x)], b: P2 = [ray(x, slotTop(x), 1080), 1080];
-    const [l0, l1] = shift(a, b, 3.2), [r0, r1] = shift(a, b, -3.2);
-    return rounded([l0, r0, r1, l1], [3, 3, 0, 0]);
-  };
-  o.push(path(xs.map(slot).join(""), "s1"));
-  // detents beside the thrust slots, scales beside spoiler / flap
-  const notch = (x: number, side: number, ys: number[]) => ys.map((y) => hseg(ray(x, slotTop(x), y) + side * 6, ray(x, slotTop(x), y) + side * 11, y)).join("");
-  o.push(path(notch(752, -1, [1054, 1062, 1070]) + notch(808, 1, [1054, 1062, 1070]) + notch(688, -1, [1056, 1066]) + notch(872, 1, [1056, 1062, 1068, 1074]), "s1"));
-  o.push(lbl(ray(660, yE, 1072) + 2, 1072, "SPLR", 5.5), lbl(ray(902, yE, 1072) - 2, 1072, "FLAP", 5.5), lbl(780, 1072, "THRUST", 5.5));
-  const shaft = (x: number, yTop: number) => rect(x - 4.5, yTop, 9, slotTop(x) + 8 - yTop, "f s");
+  const xb0 = ray(x0, yE, 1080), xb1 = ray(x1, yE, 1080);
+  o.push(path(`M${x0} ${yE}Q${xm} ${yC} ${x1} ${yE}L${q(xb1)} 1080H${q(xb0)}Z`, "f s"));
+  // rim: a parallel line just inside the cover's top edge
+  o.push(path(`M${x0 + 9} ${yE + 6}Q${xm} ${yC + 6} ${x1 - 9} ${yE + 6}`, "s1"));
+  const xs = { splr: 652, t1: 740, t2: 820, flap: 902 };
+  // detent scales hanging off the rim, outboard of the spoiler and flap levers
+  const tick = (x: number, len: number) => seg([x, topY(x) + 9], [x, topY(x) + 9 + len]);
+  const scale = (ds: number[]) => ds.map((x, i) => tick(x, i === 0 || i === ds.length - 1 ? 6 : 3.5)).join("");
+  o.push(path(scale([606, 612, 618]) + scale([942, 946, 950, 954]), "s1"));
+  o.push(lbl(612, topY(612) + 23, "SPLR", 5.5), lbl(948, topY(948) + 23, "FLAP", 5.5));
+  const shaft = (x: number, yTop: number) => rect(x - 4.5 * S, yTop, 9 * S, 1090 - yTop, "f s", 2);
+
   // spoiler lever: square T-handle
-  o.push(shaft(688, 1012), path(rrect(688 - 19, 1001, 38, 15, 3.5), "f s"), path(hseg(688 - 13, 688 + 13, 1008.5), "s1"));
+  {
+    const x = xs.splr, hy = topY(x) + 8;
+    o.push(shaft(x, hy + 10 * S), path(rrect(x - 19 * S, hy, 38 * S, 15 * S, 3.5 * S), "f s"), path(hseg(x - 13 * S, x + 13 * S, hy + 7.5 * S), "s1"));
+  }
   // flap lever: airfoil-shaped knob
-  const fx = 872;
-  o.push(shaft(fx, 1004));
-  o.push(path(`M${fx - 24} 1002C${fx - 24} 995 ${fx - 15} 991 ${fx - 4} 991C${fx + 10} 991 ${fx + 22} 995 ${fx + 27} 1000C${fx + 14} 1004 ${fx - 4} 1006 ${fx - 16} 1006C${fx - 21} 1006 ${fx - 24} 1005 ${fx - 24} 1002Z`, "f s"), path(`M${fx - 14} 997C${fx - 4} 995 ${fx + 8} 995 ${fx + 18} 998`, "s1"));
+  {
+    const x = xs.flap, ky = topY(x) + 8;
+    const F = (dx: number, dy: number) => `${q(x + dx * S)} ${q(ky + dy * S)}`;
+    o.push(shaft(x, ky + 12 * S));
+    o.push(
+      path(`M${F(-24, 11)}C${F(-24, 4)} ${F(-15, 0)} ${F(-4, 0)}C${F(10, 0)} ${F(22, 4)} ${F(27, 9)}C${F(14, 13)} ${F(-4, 15)} ${F(-16, 15)}C${F(-21, 15)} ${F(-24, 14)} ${F(-24, 11)}Z`, "f s"),
+      path(`M${F(-14, 6)}C${F(-4, 4)} ${F(8, 4)} ${F(18, 7)}`, "s1"),
+    );
+  }
   // thrust levers: big grips, TOGA buttons outboard, piggy-back reverse levers in front
-  for (const [x, n, sd] of [[752, "1", -1], [808, "2", 1]] as [number, string, number][]) {
-    const gy = 1008;
-    const T = (p: P2): P2 => [x + p[0], gy + p[1]];
-    o.push(shaft(x, gy + 28));
-    o.push(path(`M${x - 10} ${gy + 17}V${gy + 29}Q${x - 10} ${gy + 34} ${x - 5} ${gy + 34}H${x + 5}Q${x + 10} ${gy + 34} ${x + 10} ${gy + 29}V${gy + 17}`, "f s"), path(hseg(x - 7, x + 7, gy + 27), "s1"));
-    o.push(path(rrect(x + sd * 26.5 - (sd < 0 ? 7 : 0), gy - 14, 7, 15, 2.5), "f s"));
+  for (const [x, n, sd] of [[xs.t1, "1", -1], [xs.t2, "2", 1]] as [number, string, number][]) {
+    const gy = topY(x) - 6 + 21 * S;
+    const T = (p: P2): P2 => [x + p[0] * S, gy + p[1] * S];
+    const R = (dx: number, dy: number) => `${q(x + dx * S)} ${q(gy + dy * S)}`;
+    o.push(shaft(x, gy + 28 * S));
+    o.push(path(`M${R(-10, 17)}V${q(gy + 29 * S)}Q${R(-10, 34)} ${R(-5, 34)}H${q(x + 5 * S)}Q${R(10, 34)} ${R(10, 29)}V${q(gy + 17 * S)}`, "f s"), path(hseg(x - 7 * S, x + 7 * S, gy + 27 * S), "s1"));
+    o.push(path(rrect(x + sd * 26.5 * S - (sd < 0 ? 7 * S : 0), gy - 14 * S, 7 * S, 15 * S, 2.5 * S), "f s"));
     o.push(
       path(
         mirrored([0, -21], [{ c: "L", p: [17, -21] }, { c: "C", a: [22.5, -21], b: [25.5, -18], p: [25.5, -12] }, { c: "L", p: [23, 12] }, { c: "C", a: [22.5, 17], b: [19.5, 19], p: [15, 19] }, { c: "L", p: [0, 19] }], T),
         "f s3",
       ),
     );
-    o.push(path(hseg(x - 21, x + 21, gy - 13) + hseg(x - 20.5, x + 20.5, gy - 9), "s1"), tx(x, gy + 5, n, 9));
+    o.push(path(hseg(x - 21 * S, x + 21 * S, gy - 13 * S) + hseg(x - 20.5 * S, x + 20.5 * S, gy - 9 * S), "s1"), tx(x, gy + 5 * S, n, 9 * S));
   }
   return o.join("");
 }
@@ -796,19 +815,20 @@ function yoke(cx: number, cy: number, s: number, placard: string) {
       path(ridges, "s1") +
       circle(X(149), cy + k(-97), k(5), "f s1") +
       path(rrect(Math.min(X(127), X(137)), cy + k(-96), k(10), k(16), k(2.5)) + vseg(X(132), cy + k(-93), cy + k(-84)), "s1") +
-      path(seg([X(inner(-30) + 2), cy + k(-30)], [X(inner(-38) + 2), cy + k(-38)]), "s")
+      // touch-control-steering button on the inboard face
+      circle(X(inner(-34) + 9), cy + k(-34), k(3), "s1")
     );
   };
-  const column = path(`M${q(cx - k(21))} ${q(cy + k(30))}L${q(cx - k(30))} ${q(cy + k(260))}H${q(cx + k(30))}L${q(cx + k(21))} ${q(cy + k(30))}Z`, "f s");
-  const collar = rect(cx - k(30), cy + k(27), k(60), k(17), "f s1", k(4));
+  // column + collar below the wheel (skipped when the wheel is so near that they fall below the frame)
+  const column = cy + k(30) < 1080 ? path(`M${q(cx - k(21))} ${q(cy + k(30))}L${q(cx - k(30))} ${q(cy + k(260))}H${q(cx + k(30))}L${q(cx + k(21))} ${q(cy + k(30))}Z`, "f s") : "";
+  const collar = cy + k(27) < 1080 ? rect(cx - k(30), cy + k(27), k(60), k(17), "f s1", k(4)) : "";
   return (
     column +
     collar +
-    path(hseg(cx - k(30), cx + k(30), cy + k(52)), "s1") +
+    (cy + k(52) < 1080 ? path(hseg(cx - k(30), cx + k(30), cy + k(52)), "s1") : "") +
     g(
       { "data-part": "yoke", "data-cx": cx, "data-cy": cy },
       path(mirrored([0, -12], half, T), "f s3"),
-      path(`M${q(cx - k(66))} ${q(cy + k(24))}H${q(cx + k(66))}`, "s1"),
       grip(1),
       grip(-1),
       rect(cx - k(60), cy - k(30), k(120), k(62), "f s", k(11)),
@@ -837,19 +857,15 @@ function sidewall() {
   const gp = W(684, 0.82);
   o.push(ell(gp[0], gp[1], 9, 16, "f s"), ell(gp[0], gp[1], 5, 9.5, "s1"), circle(gp[0] + 1, gp[1], 1.6, "s1"));
   o.push(path(rounded([W(770, 0.86), W(770, 0.76), W(790, 0.76), W(790, 0.86)], [4, 4, 4, 4]), "f s1"), path(seg(W(780, 0.85), W(780, 0.77)), "s1"));
-  // side console: top surface + inner face edge, armrest pad, cup holder
+  // side console: top surface + its inner face (both opaque: the console stands in front of the knee panel)
   const cf = P(1440, 870, 0.92), co = P(1540, 870, 0.92);
   const ci = atY(cf, P(1440, 870, 0.6), 1080), coo = atY(co, P(1540, 870, 0.6), 1080);
-  o.push(path(poly([cf, co, coo, ci]), "f s"), path(vseg(cf[0], cf[1], 1080), "s"));
-  const pad: P2[] = [P(1452, 870, 0.75), P(1530, 870, 0.75), P(1530, 870, 0.69), P(1452, 870, 0.69)];
-  o.push(path(rounded(pad, [6, 6, 6, 6]), "s1"));
-  const cup = P(1491, 870, 0.9);
-  o.push(ell(cup[0], cup[1] + 2, 15, 4.5, "s1"));
-  // oxygen mask stowage box on the console
+  o.push(path(poly([cf, ci, [cf[0], 1080]]), "f"), path(poly([cf, co, coo, ci]), "f s"), path(vseg(cf[0], cf[1], 1080), "s"));
+  // oxygen mask stowage box, aft on the console, clear of the PFD 2 bezel and the FO wheel
   const B = (xp: number, yp: number, z: number) => P(xp, yp, z);
-  const topF: P2[] = [B(1452, 828, 0.86), B(1528, 828, 0.86), B(1528, 828, 0.78), B(1452, 828, 0.78)];
-  const aft: P2[] = [B(1452, 828, 0.78), B(1528, 828, 0.78), B(1528, 870, 0.78), B(1452, 870, 0.78)];
-  const inner: P2[] = [B(1452, 828, 0.86), B(1452, 828, 0.78), B(1452, 870, 0.78), B(1452, 870, 0.86)];
+  const topF: P2[] = [B(1452, 828, 0.8), B(1528, 828, 0.8), B(1528, 828, 0.72), B(1452, 828, 0.72)];
+  const aft: P2[] = [B(1452, 828, 0.72), B(1528, 828, 0.72), B(1528, 870, 0.72), B(1452, 870, 0.72)];
+  const inner: P2[] = [B(1452, 828, 0.8), B(1452, 828, 0.72), B(1452, 870, 0.72), B(1452, 870, 0.8)];
   o.push(path(poly(inner), "f s1"), path(poly(topF), "f s"), path(poly(aft), "f s"));
   const ac = lerp(aft[0], aft[2], 0.5);
   o.push(tx(ac[0] - 14, ac[1] - 6, "OXY", 7), rect(ac[0] + 6, ac[1] - 11, 22, 10, "s1", 2), tx(ac[0] + 17, ac[1] - 6, "TEST", 5, "middle", "tm dim"));
@@ -864,15 +880,17 @@ function sidewall() {
 export function crj(): CockpitArt {
   const front = svg(
     windows(),
-    sidewall(),
     overhead(),
-    compass((WLb.tr[0] + WR[3][0]) / 2, 67.5),
+    compass((WLb.tr[0] + WR[3][0]) / 2, OH_BOT),
     glareshield(),
     mainPanel(),
     lowerPanels(),
+    // the sidewall + console sit nearer than the main panel, so they draw over its right edge
+    sidewall(),
     pedestal(),
-    yoke(X_PFD2 + DW / 2, 1018, 0.92, "N850LZ"),
-    yoke(X_PFD1 + DW / 2, 1018, 0.92, "CL-600-2B19"),
+    // the captain's wheel across the cockpit, then the FO's own wheel: the nearest, largest object
+    yoke(X_PFD1 + DW / 2, 1014, 0.85, "CL-600-2B19"),
+    yoke(FO_YOKE.cx, FO_YOKE.cy, FO_YOKE.s, "N850LZ"),
   )
     // namespace clip ids so they never collide with the other cockpits living in the same document
     .replace(/ id="/g, ' id="crj-')

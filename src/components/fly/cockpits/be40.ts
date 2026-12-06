@@ -702,12 +702,26 @@ function sidewall() {
   const wall = qmap([A[0], A[1], B[1], B[0]]);
   out.push(path(dashD([wall(1.05, 0.1), wall(0.05, 0.1), wall(0.05, 0.88), wall(1.05, 0.88)], 3, 5), "s1 dim"));
   out.push(path(dashD([wall(0.4, 0.1), wall(0.4, 0.88)], 3, 5) + dashD([wall(0.75, 0.1), wall(0.75, 0.88)], 3, 5), "s1 dim"));
-  // eyeball vents + map light on the upper sidewall, under the side-window sill
-  for (const [x, y, r] of [[1702, 668, 11], [1772, 694, 12.5]] as [number, number, number][]) {
-    out.push(circle(x, y, r, "f s"), knurl(x, y, r * 0.7, r * 0.95, 14), circle(x, y, r * 0.45, "f s1"));
-  }
-  out.push(el("ellipse", { cx: 1850, cy: 720, rx: 10, ry: 13, class: "f s" }), el("ellipse", { cx: 1850, cy: 720, rx: 4.5, ry: 6, class: "s1" }));
+  // console plate on the upper sidewall, under the side-window sill: two eyeball vents and a map
+  // light, foreshortened into ovals because the wall is seen obliquely
+  const x0 = 1684, x1 = 1876;
+  const top = (x: number) => 642 + (x - x0) * ((642 - VP[1]) / (x0 - VP[0]));
+  const bot = (x: number) => 704 + (x - x0) * ((704 - VP[1]) / (x0 - VP[0]));
+  out.push(path(roundPath([[x0, top(x0)], [x1, top(x1)], [x1, bot(x1)], [x0, bot(x0)]], 6), "f s1"));
+  const mid = (x: number) => (top(x) + bot(x)) / 2;
+  out.push(gasper(1726, mid(1726), 8, 13), gasper(1792, mid(1792), 9, 14.5));
+  out.push(el("ellipse", { cx: 1848, cy: mid(1848), rx: 9.5, ry: 15.5, class: "f s" }), el("ellipse", { cx: 1849, cy: mid(1848), rx: 4.5, ry: 8, class: "s1" }));
   return out.join("");
+}
+
+/** Eyeball (gasper) vent on the receding sidewall: oval bezel, knurled ring, the ball. */
+function gasper(cx: number, cy: number, rx: number, ry: number) {
+  let kn = "";
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+    kn += `M${f1(cx + c * rx * 0.7)} ${f1(cy + s * ry * 0.7)}L${f1(cx + c * rx * 0.94)} ${f1(cy + s * ry * 0.94)}`;
+  }
+  return el("ellipse", { cx, cy, rx, ry, class: "f s" }) + path(kn, "s1") + el("ellipse", { cx: cx + rx * 0.08, cy, rx: rx * 0.46, ry: ry * 0.46, class: "f s1" });
 }
 
 // ── Assembly ─────────────────────────────────────────────────────────────────────────────

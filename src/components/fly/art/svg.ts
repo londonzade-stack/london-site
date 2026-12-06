@@ -15,7 +15,8 @@
  *
  * Animation hooks the engine looks for (all optional):
  *   data-needle="asi|alt|vsi|rpm|hdg|man|…" + data-cx/data-cy  → rotated about (cx,cy) across its data-from…data-to sweep
- *   data-part="attitude" + data-cx/data-cy                     → horizon group: rotated by bank, shifted by pitch
+ *   data-part="attitude" + data-cx/data-cy + data-ppd          → horizon group: rotated by bank, shifted by
+ *                                                                pitch · ppd · 10 px (so data-ppd = px per degree ÷ 10)
  *   data-part="yoke" + data-cx/data-cy                         → rotated by bank input
  *   data-part="prop" + data-cx/data-cy                         → spun (prop blades/disc)
  *   data-part="door"                                           → slid up (translateY) as it opens
@@ -141,7 +142,7 @@ export function gauge(o: GaugeOpts) {
 export function attitude(cx: number, cy: number, r: number) {
   const id = `ai${Math.round(cx)}${Math.round(cy)}`;
   const horizon = g(
-    { "data-part": "attitude", "data-cx": cx, "data-cy": cy, "data-ppd": r * 0.022 },
+    { "data-part": "attitude", "data-cx": cx, "data-cy": cy, "data-ppd": r * 0.0022 },
     rect(cx - r * 2, cy, r * 4, r * 2, "scr"),
     line(cx - r * 2, cy, cx + r * 2, cy, "s"),
     ...[-20, -10, 10, 20].map((p) => {
@@ -190,7 +191,7 @@ export function pfd(x: number, y: number, w: number, h: number) {
     g(
       { "clip-path": `url(#${id})` },
       g(
-        { "data-part": "attitude", "data-cx": cx, "data-cy": cy, "data-ppd": r / 26 },
+        { "data-part": "attitude", "data-cx": cx, "data-cy": cy, "data-ppd": r / 260 },
         line(x - w, cy, x + w * 2, cy, "s"),
         ...[-20, -10, -5, 5, 10, 20].map((p) => {
           const yy = cy - p * (r / 26);

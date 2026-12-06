@@ -11,8 +11,14 @@ import { BG, buildWorld, type World } from "./world";
 
 const ART: Record<S.CockpitId, () => CockpitArt> = { c172, c182, c421, be40, crj };
 const IDS = Object.keys(ART) as S.CockpitId[];
+const ZONE_IDS: S.Zone[] = ["A", "C", "E", "F"];
 const GLYPHS = "{}()[]<>/\\|;:=+-*01ef8ixao#%&$~^?!lkcz";
 const RAD = Math.PI / 180;
+/** The kit frames its wireframe jet with a 30° camera (frameCamera in public/techbio-kit.js). */
+const KIT_TAN = Math.tan(15 * RAD);
+const ENGINES = ["engineL", "engineR"] as const;
+/** On portrait screens each cockpit is drawn this many viewport-widths wide (matches .portrait .ck-view in fly.css). */
+const PORTRAIT_ART = 1.85;
 
 interface View {
   el: HTMLDivElement;
@@ -53,6 +59,11 @@ const num = (el: Element, k: string, d = 0) => {
   return Number.isFinite(v) ? v : d;
 };
 const noise = (t: number, s: number) => Math.sin(t * 1.7 + s) * 0.5 + Math.sin(t * 3.1 + s * 2.3) * 0.3 + Math.sin(t * 7.3 + s * 4.1) * 0.2;
+const smooth = (a: number, b: number, v: number) => {
+  const t = S.clamp((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const nextFrame = () => new Promise<void>((res) => requestAnimationFrame(() => res()));
 
 /** Starts the /fly experience inside `root` (the .fly element). Returns a cleanup function. */
 export function startFlight(root: HTMLElement): () => void {
@@ -74,7 +85,7 @@ export function startFlight(root: HTMLElement): () => void {
   const leaderDot = leader.querySelector("g")!;
   const autoBtn = root.querySelector<HTMLButtonElement>("[data-autopilot]");
   const pops = S.POPUPS.map((d) => ({ d, el: root.querySelector<HTMLElement>(`.pop[data-pop="${d.id}"]`), on: false }));
-  const rail = S.CHAPTERS.map((c) => ({ c, el: root.querySelector<HTMLElement>(`[data-chapter="${c.id}"]`) }));
+  const rail = S.CHAPTERS.map((c, i) => ({ c, last: i === S.CHAPTERS.length - 1, el: root.querySelector<HTMLElement>(`[data-chapter="${c.id}"]`), fill: "" }));
   const hud = {
     aircraft: root.querySelector<HTMLElement>('[data-hud="aircraft"]'),
     tail: root.querySelector<HTMLElement>('[data-hud="tail"]'),
@@ -90,8 +101,11 @@ export function startFlight(root: HTMLElement): () => void {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let W = innerWidth;
   let H = innerHeight;
-  let portrait = H > W;
+  let portrait = H > W * 1.05;
   let disposed = false;
+  /** Screen y (px) where the cockpit art wants the horizon; the exterior shot eases away from it. */
+  let horizonCk = H * 0.4;
+  let hzApplied = -1;
 
   /* ------------------------------------------------------------ cockpits (SVG overlays) */
   const rigs = {} as Record<S.CockpitId, Rig>;
@@ -126,70 +140,106 @@ export function startFlight(root: HTMLElement): () => void {
       panW: 0,
     };
   }
+  /** The rig a warm-up step is rasterising right now (the frame loop leaves it alone). */
+  let warmId: S.CockpitId | null = null;
+  const activeRigs = (ck: ReturnType<typeof S.cockpitAt>) => {
+    const s = new Set<S.CockpitId>([ck.id]);
+    if (ck.t?.from && !reduced) s.add(ck.t.from);
+    return s;
+  };
 
   function layout() {
     W = innerWidth;
     H = innerHeight;
     portrait = H > W * 1.05;
+    // very wide, short screens (phones on their side): centre the art vertically so the windshield isn't cropped away
+    const wide = !portrait && W / H > 1.95;
     root.classList.toggle("portrait", portrait);
+    const fit = portrait ? "xMidYMax meet" : wide ? "xMidYMid slice" : "xMidYMax slice";
     for (const id of IDS) {
       const r = rigs[id];
-      for (const v of [r.front, r.side]) v?.svg.setAttribute("preserveAspectRatio", portrait ? "xMidYMax meet" : "xMidYMax slice");
+      for (const v of [r.front, r.side]) v?.svg.setAttribute("preserveAspectRatio", fit);
       r.panW = r.front.el.offsetWidth || W;
     }
+    const dpr = Math.min(2, devicePixelRatio || 1);
     for (const c of [sparks, trail]) {
-      c.width = Math.round(W * Math.min(2, devicePixelRatio));
-      c.height = Math.round(H * Math.min(2, devicePixelRatio));
+      c.width = Math.round(W * dpr);
+      c.height = Math.round(H * dpr);
     }
+    // where each cockpit's windshield expects the horizon: y = 430 of the 1080-tall art
+    const s = (portrait ? W * PORTRAIT_ART : Math.max(W, (H * 1920) / 1080)) / 1920;
+    const artTop = wide ? (H - 1080 * s) / 2 : H - 1080 * s;
+    horizonCk = artTop + 430 * s;
+    hzApplied = -1;
     if (renderer && camera) {
+      renderer.setPixelRatio(dpr);
       renderer.setSize(W, H, false);
       camera.aspect = W / H;
-      // Put the horizon where each cockpit's windshield expects it (y = 430 of the 1080-tall art).
-      const sw = portrait ? W * 1.6 : Math.max(W, (H * 1920) / 1080);
-      const s = sw / 1920;
-      const horizonY = H - 1080 * s + 430 * s;
-      camera.setViewOffset(W, H, 0, H / 2 - horizonY, W, H);
-      camera.updateProjectionMatrix();
     }
   }
 
   /* ------------------------------------------------------------ scroll + autopilot */
-  let target = 0;
-  let cur = 0;
-  let auto = false;
-  const readScroll = () => {
-    const max = document.documentElement.scrollHeight - innerHeight;
-    target = max > 0 ? S.clamp(scrollY / max) : 0;
-  };
-  const stopAuto = () => {
-    if (!auto) return;
-    auto = false;
-    autoBtn?.setAttribute("aria-pressed", "false");
-  };
-  const onAuto = () => {
-    auto = !auto;
-    autoBtn?.setAttribute("aria-pressed", String(auto));
-    if (auto && target > 0.999) scrollTo({ top: 0 });
-  };
-  autoBtn?.addEventListener("click", onAuto);
-  addEventListener("scroll", readScroll, { passive: true });
-  addEventListener("wheel", stopAuto, { passive: true });
-  addEventListener("touchstart", stopAuto, { passive: true });
-  addEventListener("keydown", stopAuto);
-  addEventListener("resize", layout);
-  readScroll();
-  cur = target;
-
   // Preview hooks: ?p=0.42 opens the ride at that point; ?capture lets a frame renderer drive progress directly.
   const params = new URLSearchParams(location.search);
   const startP = params.get("p");
   const capture = params.has("capture");
-  if (startP !== null) {
-    target = cur = S.clamp(parseFloat(startP) || 0);
-    removeEventListener("scroll", readScroll);
-  }
+  const scrollDriven = startP === null && !capture;
+  let target = 0;
+  let cur = 0;
+  let auto = false;
+  let lastInput = -1e9;
+  const maxScroll = () => document.documentElement.scrollHeight - innerHeight;
+  const readScroll = () => {
+    const max = maxScroll();
+    const prev = target;
+    target = max > 0 ? S.clamp(scrollY / max) : 0;
+    // A big jump nobody scrolled for (back/forward scroll restoration, a scrollbar drag): cut, don't fast-forward.
+    if (!auto && Math.abs(target - prev) > 0.04 && performance.now() - lastInput > 500) cur = target;
+  };
+  const setAuto = (on: boolean) => {
+    auto = on;
+    autoBtn?.setAttribute("aria-pressed", String(on));
+  };
+  const onInput = (e: Event) => {
+    lastInput = performance.now();
+    // the Autopilot button toggles itself; its own touchstart / keydown must not switch it off first
+    if (!auto || (autoBtn && e.target instanceof Node && autoBtn.contains(e.target))) return;
+    setAuto(false);
+  };
+  const onAuto = () => {
+    setAuto(!auto);
+    if (auto && target > 0.995) {
+      // from the end card: start over at the top without rewinding through the whole ride
+      scrollTo({ top: 0, behavior: "instant" });
+      target = cur = 0;
+    }
+  };
+  let lastW = W;
+  let lastH = H;
+  const onResize = () => {
+    const big = Math.abs(innerWidth - lastW) > 1 || Math.abs(innerHeight - lastH) > lastH * 0.2;
+    lastW = innerWidth;
+    lastH = innerHeight;
+    const keep = target;
+    layout();
+    if (!scrollDriven) return;
+    if (big) {
+      // rotation / window resize changes the track's pixel height: stay at the same point of the ride
+      const max = maxScroll();
+      if (max > 0) scrollTo({ top: keep * max, behavior: "instant" });
+      target = keep;
+    } else readScroll();
+  };
+  autoBtn?.addEventListener("click", onAuto);
+  if (scrollDriven) addEventListener("scroll", readScroll, { passive: true });
+  addEventListener("wheel", onInput, { passive: true });
+  addEventListener("touchstart", onInput, { passive: true });
+  addEventListener("keydown", onInput);
+  addEventListener("resize", onResize);
+  if (scrollDriven) readScroll();
+  if (startP !== null) target = S.clamp(parseFloat(startP) || 0);
+  cur = target;
   if (capture) {
-    removeEventListener("scroll", readScroll);
     (window as unknown as { __flyTarget: (p: number, snap?: boolean) => void }).__flyTarget = (p, snap) => {
       target = S.clamp(p);
       if (snap) cur = target;
@@ -202,25 +252,45 @@ export function startFlight(root: HTMLElement): () => void {
   let camera: T3.PerspectiveCamera | null = null;
   let world: World | null = null;
   let jet: JetLayer | null = null;
-  let qAc: T3.Quaternion, qHead: T3.Quaternion, eul: T3.Euler, v3: T3.Vector3;
+  let glLost = false;
+  let qAc: T3.Quaternion, qHead: T3.Quaternion, qJet: T3.Quaternion, qTmp: T3.Quaternion, eul: T3.Euler, v3: T3.Vector3;
+  let AX: T3.Vector3, AY: T3.Vector3, AZ: T3.Vector3;
+  const onLost = (e: Event) => {
+    e.preventDefault(); // lets the browser restore the context; three re-uploads everything on its own
+    glLost = true;
+  };
+  const onRestored = () => {
+    glLost = false;
+    hzApplied = -1;
+  };
+  canvas.addEventListener("webglcontextlost", onLost);
+  canvas.addEventListener("webglcontextrestored", onRestored);
 
   loadKit()
     .then(async ({ kit, THREE: T }) => {
       if (disposed) return;
       await document.fonts.ready;
+      if (disposed) return;
       THREE = T;
       renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-      renderer.setPixelRatio(Math.min(2, devicePixelRatio));
       renderer.setClearColor(BG, 1);
       camera = new T.PerspectiveCamera(56, W / H, 0.5, 90000);
       qAc = new T.Quaternion();
       qHead = new T.Quaternion();
+      qJet = new T.Quaternion();
+      qTmp = new T.Quaternion();
       eul = new T.Euler();
       v3 = new T.Vector3();
-      const family = getComputedStyle(root).fontFamily || "sans-serif";
-      world = buildWorld(T, family);
-      jet = kit.wireframe(jetEl, { model: "jet", x: 0.5, y: 0.52, size: 0.95, rotation: [17, 30, -3], drift: 0, parallax: 0, smoothing: 0, intro: "none", opacity: 1, dpr: Math.min(2, devicePixelRatio) });
+      AX = new T.Vector3(1, 0, 0);
+      AY = new T.Vector3(0, 1, 0);
+      AZ = new T.Vector3(0, 0, 1);
       layout();
+      // built a zone at a time, yielding in between, so the page never locks up while it preflights
+      const family = getComputedStyle(root).fontFamily || "sans-serif";
+      const built = await buildWorld(T, family, () => new Promise((r) => setTimeout(r, 0)));
+      if (disposed) return built.dispose();
+      world = built;
+      jet = kit.wireframe(jetEl, { model: "jet", x: 0.5, y: 0.58, size: 0.9, rotation: [12, -90, 0], drift: 0, parallax: 0, smoothing: 0, intro: "none", opacity: 1, dpr: 2 });
       await warmUp();
       if (disposed) return;
       root.dataset.ready = "1";
@@ -228,44 +298,67 @@ export function startFlight(root: HTMLElement): () => void {
     .catch(() => root.classList.add("fly-nogl"));
 
   /**
-   * Preflight: upload every zone's geometry to the GPU and rasterise every cockpit view once (invisibly),
-   * so the first visit to a zone, a head turn or a transformation never stalls mid-scroll.
+   * Preflight: compile every shader and upload every zone's buffers (one zone per frame), then rasterise
+   * each cockpit that isn't on screen (one per frame, invisibly), so the first visit to a zone, a head turn
+   * or a transformation never stalls mid-scroll. The cockpit you're looking at is never touched.
    */
+  let warming = false;
   async function warmUp() {
-    if (!renderer || !camera || !world) return;
     warming = true;
-    const frames = (n: number) => new Promise<void>((res) => { const step = () => (n-- <= 0 ? res() : requestAnimationFrame(step)); step(); });
-    for (const z of ["A", "C", "E", "F"] as S.Zone[]) world.zones[z].visible = true;
-    world.sun.visible = true;
-    world.stars.visible = true;
-    world.jumpers.forEach((j) => (j.visible = true));
-    renderer.compile(world.scene, camera);
-    renderer.render(world.scene, camera);
-    world.sun.visible = false;
-    world.stars.visible = false;
-    world.jumpers.forEach((j) => (j.visible = false));
+    if (!renderer || !camera || !world) return;
+    // every shader, compiled in parallel where the GPU driver allows it (doesn't block the page)
+    const showAll = (on: boolean) => {
+      for (const k of ZONE_IDS) world!.zones[k].visible = on;
+      world!.sun.visible = world!.stars.visible = on;
+      world!.jumpers.forEach((j) => (j.visible = on));
+    };
+    showAll(true);
+    const compiled = renderer.compileAsync(world.scene, camera);
+    showAll(false); // compileAsync collected the materials synchronously; the frame loop owns visibility again
+    await compiled.catch(() => undefined);
+    // then each zone's buffers, uploaded one zone per frame
+    for (const z of ZONE_IDS) {
+      if (disposed || !renderer || !camera || !world) return;
+      if (!glLost) {
+        for (const k of ZONE_IDS) world.zones[k].visible = k === z;
+        world.sun.visible = z === "F";
+        world.stars.visible = z === "E";
+        world.jumpers.forEach((j) => (j.visible = z === "C"));
+        const culled: T3.Object3D[] = [];
+        world.scene.traverse((o) => {
+          if (o.frustumCulled) {
+            culled.push(o);
+            o.frustumCulled = false;
+          }
+        });
+        renderer.render(world.scene, camera);
+        culled.forEach((o) => (o.frustumCulled = true));
+      }
+      await nextFrame(); // the frame loop puts the real zone back on its next render
+    }
     for (const id of IDS) {
+      if (disposed) return;
+      if (activeRigs(S.cockpitAt(cur)).has(id)) continue;
       const r = rigs[id];
+      warmId = id;
       r.el.classList.remove("off");
+      r.el.style.transform = "";
       r.el.style.opacity = "0.004";
       if (r.side) r.side.el.style.transform = "translateX(-50%)";
-    }
-    await frames(3);
-    for (const id of IDS) {
-      const r = rigs[id];
+      await nextFrame();
+      await nextFrame();
       r.el.classList.add("off");
       r.el.style.opacity = "";
       if (r.side) r.side.el.style.transform = "";
+      warmId = null;
     }
     warming = false;
   }
 
   /* ------------------------------------------------------------ frame */
   let raf = 0;
-  let warming = false;
   let last = performance.now();
   let frameNo = 0;
-  const trailPts: { L: { x: number; y: number; t: number }[]; R: { x: number; y: number; t: number }[] } = { L: [], R: [] };
 
   function camAt(p: number) {
     const K = S.CAMERA;
@@ -293,9 +386,8 @@ export function startFlight(root: HTMLElement): () => void {
     last = now;
     frameNo++;
     if (auto) {
-      const max = document.documentElement.scrollHeight - innerHeight;
-      scrollBy(0, (max / 80) * dt);
-      if (target >= 0.9995) stopAuto();
+      scrollBy(0, (maxScroll() / 80) * dt);
+      if (target >= 0.9995) setAuto(false);
     }
     cur += (target - cur) * (1 - Math.exp(-dt * 6.5));
     if (Math.abs(target - cur) < 1e-5) cur = target;
@@ -318,25 +410,26 @@ export function startFlight(root: HTMLElement): () => void {
     const heading = (((-pose.yaw % 360) + 360) % 360) || 360;
 
     /* ---- cockpit overlays */
-    const active = new Set<S.CockpitId>([ck.id]);
-    if (ck.t?.from && !reduced) active.add(ck.t.from);
-    for (const id of warming ? [] : IDS) {
+    const active = activeRigs(ck);
+    const frac = S.clamp(Math.abs(look) / 84);
+    const dir = look >= 0 ? 1 : -1;
+    for (const id of IDS) {
+      if (id === warmId) continue;
       const r = rigs[id];
       const on = active.has(id) && exterior < 1;
       r.el.classList.toggle("off", !on);
       if (!on) continue;
       // head turn: slide the front view out and the side view in
-      const frac = S.clamp(Math.abs(look) / 84);
-      const dir = look >= 0 ? 1 : -1;
       const hasSide = r.side && ((dir > 0 && r.side.dir === "left") || (dir < 0 && r.side.dir === "right"));
       const panX = (hasSide ? frac : frac * 0.18) * (r.panW || W) * dir;
       const sx = shake * (noise(t * 9, 1) * 9) + rumble * noise(t * 23, 3) * 1.6;
       const sy = shake * (noise(t * 11, 2) * 7) + rumble * noise(t * 29, 5) * 1.2;
       const sr = shake * noise(t * 7, 4) * 0.5;
-      const ext = id === ck.id && exterior > 0 ? `scale(${1 + S.EASE.in(exterior) * 1.8})` : "";
+      // the exterior shot pulls back out of the cockpit: the panel shrinks away and fades out
+      const pull = id === ck.id ? exterior : 0;
       r.pan.style.transform = `translate3d(${panX.toFixed(1)}px,0,0)`;
-      r.el.style.transform = `translate3d(${sx.toFixed(2)}px,${sy.toFixed(2)}px,0) rotate(${sr.toFixed(3)}deg) ${ext}`;
-      r.el.style.opacity = id === ck.id && exterior > 0 ? String(1 - S.EASE.in(exterior)) : "";
+      r.el.style.transform = `translate3d(${sx.toFixed(2)}px,${sy.toFixed(2)}px,0) rotate(${sr.toFixed(3)}deg)${pull > 0 ? ` scale(${(1 - 0.17 * S.EASE.out(pull)).toFixed(4)})` : ""}`;
+      r.el.style.opacity = pull > 0 ? (1 - smooth(0, 0.72, pull)).toFixed(3) : "";
       updateInstruments(r, { p, t, dt, roll, pitch: pose.pitch, ias, alt, heading, power, shake });
     }
 
@@ -344,7 +437,8 @@ export function startFlight(root: HTMLElement): () => void {
     // Transformation wipe: a clipping window slides while its contents slide back the other way, so the
     // new cockpit is revealed left of the beam and the old one right of it — transforms only, no repaints.
     const tr = ck.t;
-    for (const id of warming ? [] : IDS) {
+    for (const id of IDS) {
+      if (id === warmId) continue;
       const r = rigs[id];
       const w = tr && !reduced ? (id === tr.to ? -(1 - ck.k) : id === tr.from ? ck.k : 0) : 0;
       if (w === r.wipe) continue;
@@ -379,29 +473,36 @@ export function startFlight(root: HTMLElement): () => void {
     const mistK = S.sample(S.MIST, p);
     mist.style.opacity = String(mistK);
     xf.classList.toggle("on-light", mistK > 0.45);
+    root.classList.toggle("misty", mistK > 0.4);
     flash.style.opacity = String(reduced ? 0 : S.sample(S.FLASH, p));
     black.style.opacity = String(S.sample(S.BLACK, p));
 
     /* ---- world */
-    if (renderer && camera && world && THREE) {
+    if (renderer && camera && world && THREE && !glLost) {
       const zone = S.zoneAt(p);
-      for (const z of ["A", "C", "E", "F"] as S.Zone[]) world.zones[z].visible = z === zone;
+      for (const z of ZONE_IDS) world.zones[z].visible = z === zone;
       const [fn, ff] = S.FOG[zone];
       world.setFog(fn, ff);
+      // the exterior shot is a free camera: ease the horizon from where the cockpit art wants it to ~37% down
+      const hz = S.lerp(horizonCk, H * 0.37, smooth(0, 1, exterior));
+      if (Math.abs(hz - hzApplied) > 0.25) {
+        camera.setViewOffset(W, H, 0, H / 2 - hz, W, H);
+        hzApplied = hz;
+      }
       camera.fov = portrait ? 66 : S.sample(S.FOV, p);
       camera.updateProjectionMatrix();
       world.setPointScale((H * renderer.getPixelRatio()) / (2 * Math.tan((camera.fov * RAD) / 2)));
       const jy = shake * noise(t * 5.3, 7) * 1.6 + rumble * noise(t * 17, 8) * 0.25;
       const jp = shake * noise(t * 6.1, 9) * 1.4 + rumble * noise(t * 19, 10) * 0.35;
       const jr = shake * noise(t * 4.7, 11) * 2.4;
-      const exitK = S.EASE.inOut(S.seg(p, S.JET_EXIT[0], S.JET_EXIT[1]));
-      eul.set((pose.pitch + jp - exitK * 4) * RAD, (pose.yaw + jy + exitK * 10) * RAD, -(roll + jr) * RAD, "YXZ");
+      const exitYaw = 5 * S.EASE.inOut(S.seg(p, S.JET_EXIT[0], S.JET_EXIT[1])); // the chase camera leans after it a little
+      eul.set((pose.pitch + jp) * RAD, (pose.yaw + jy + exitYaw) * RAD, -(roll + jr) * RAD, "YXZ");
       qAc.setFromEuler(eul);
       eul.set(lookPitch * RAD, look * RAD, 0, "YXZ");
       qHead.setFromEuler(eul);
       camera.quaternion.copy(qAc).multiply(qHead);
       camera.position.set(pose.pos[0], pose.pos[1] + shake * noise(t * 8, 12) * 1.5, pose.pos[2]);
-      placeJumpers(p, zone);
+      placeJumpers(p, zone, pose);
       // sunrise ahead (east), riding with the camera so it behaves like it's infinitely far away
       world.sun.visible = zone === "F";
       if (zone === "F") world.sun.position.set(pose.pos[0] + 14000, pose.pos[1] + 900, pose.pos[2]);
@@ -417,10 +518,11 @@ export function startFlight(root: HTMLElement): () => void {
     updatePopups(p);
 
     /* ---- HUD */
-    for (const { c, el } of rail) {
-      if (!el) continue;
-      el.style.setProperty("--fill", S.seg(p, c.p0, c.p1).toFixed(3));
-      el.classList.toggle("on", p >= c.p0 && p < c.p1);
+    for (const ch of rail) {
+      if (!ch.el) continue;
+      const fill = S.seg(p, ch.c.p0, ch.c.p1).toFixed(3);
+      if (fill !== ch.fill) ch.el.style.setProperty("--fill", (ch.fill = fill));
+      ch.el.classList.toggle("on", p >= ch.c.p0 && (p < ch.c.p1 || (ch.last && p <= ch.c.p1)));
     }
     const ac = S.AIRCRAFT[ck.id];
     setHud("aircraft", ac.name);
@@ -429,12 +531,15 @@ export function startFlight(root: HTMLElement): () => void {
     setHud("ias", `${Math.round(ias)} kt`);
     setHud("hdg", String(Math.round(heading)).padStart(3, "0"));
     root.classList.toggle("moved", p > 0.006);
-    root.classList.toggle("ended", p > 0.99);
+    root.classList.toggle("ended", p > 0.992);
   }
 
   /* ------------------------------------------------------------ instruments */
   function updateInstruments(r: Rig, s: { p: number; t: number; dt: number; roll: number; pitch: number; ias: number; alt: number; heading: number; power: number; shake: number }) {
-    const vsi = (S.sample(S.ALT, s.p + 0.002) - S.sample(S.ALT, s.p)) / 0.002 / 80;
+    // vertical speed from the altitude track, never differenced across a zone cut (those are teleports)
+    const dp = 0.002;
+    const fwd = S.zoneAt(s.p + dp) === S.zoneAt(s.p);
+    const vsi = (S.sample(S.ALT, fwd ? s.p + dp : s.p) - S.sample(S.ALT, fwd ? s.p : s.p - dp)) / dp / 80;
     const norm: Record<string, number> = {
       asi: s.ias / (S.AIRCRAFT[r.id].piston ? 200 : 400),
       ias: s.ias / 400,
@@ -462,7 +567,8 @@ export function startFlight(root: HTMLElement): () => void {
     if (r.door) r.door.setAttribute("transform", `translate(0 ${(-560 * S.sample(S.DOOR, s.p)).toFixed(1)})`);
     const lit = s.p >= S.LIGHTS[0] && s.p < S.LIGHTS[1];
     const blink = Math.floor(s.t * 2.4) % 2 === 0;
-    for (const l of r.lights) l.classList.toggle("on", lit && (l.getAttribute("data-light") === "warning" ? !blink : blink));
+    // master caution / warning alternate; with reduced motion they just stay lit
+    for (const l of r.lights) l.classList.toggle("on", lit && (reduced || (l.getAttribute("data-light") === "warning" ? !blink : blink)));
     for (const c of r.cas) c.classList.toggle("on", lit);
     for (const ro of r.readouts) {
       const v = ro.key === "alt" ? String(Math.round(s.alt / 20) * 20) : ro.key === "ias" ? String(Math.round(s.ias)) : ro.key === "hdg" ? String(Math.round(s.heading)).padStart(3, "0") : "";
@@ -499,127 +605,199 @@ export function startFlight(root: HTMLElement): () => void {
   }
 
   /* ------------------------------------------------------------ skydivers */
-  function placeJumpers(p: number, zone: S.Zone) {
-    if (!world || !THREE) return;
+  /**
+   * Jumpers fall away from the door as seen from the airplane (so they stay in the door view): pushed clear
+   * of the step, drifting aft as the airplane pulls away, falling toward a 54 m/s terminal velocity.
+   */
+  function placeJumpers(p: number, zone: S.Zone, pose: { pos: Vec3; yaw: number }) {
+    if (!world) return;
+    const yaw = pose.yaw * RAD;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
     world.jumpers.forEach((g, i) => {
-      const pe = S.JUMPERS[i];
-      if (zone !== "C" || p < pe || p > 0.69) {
+      const tt = (p - S.JUMPERS[i]) * S.JUMP_K; // seconds since this jumper let go
+      if (zone !== "C" || tt < 0.55 || tt > 9) {
         g.visible = false;
         return;
       }
-      const tt = (p - pe) * 700; // seconds after exit
-      const exit = camAt(pe);
-      const yaw = exit.yaw * RAD;
-      const fwd: Vec3 = [-Math.sin(yaw), 0, -Math.cos(yaw)];
-      const right: Vec3 = [Math.cos(yaw), 0, -Math.sin(yaw)];
-      const ahead = 42 * 2.2 * (1 - Math.exp(-tt / 2.2)); // horizontal throw decays
-      const fall = tt < 5 ? 4.9 * tt * tt : 122 + 54 * (tt - 5);
-      const z0 = S.ZONE_OFFSET.C;
+      const fall = 297.6 * Math.log(Math.cosh(0.1815 * tt));
+      const out = 2.5 + 3.2 * tt;
+      const aft = 1 + 2.4 * tt;
       g.visible = true;
-      g.position.set(exit.pos[0] - z0[0] + fwd[0] * ahead + right[0] * (3 + i * 1.2), exit.pos[1] - 1.5 - fall, exit.pos[2] - z0[2] + fwd[2] * ahead + right[2] * (3 + i * 1.2));
-      g.position.add(v3.set(z0[0], z0[1], z0[2]));
-      g.rotation.set(0, yaw + i, 0);
-      g.scale.setScalar(1.3);
+      g.position.set(pose.pos[0] + rx * out - fx * aft, pose.pos[1] - 1.2 - fall, pose.pos[2] + rz * out - fz * aft);
+      g.rotation.set(0, yaw + 0.7 * i + tt * 0.3, 0);
+      g.scale.setScalar(1.45 * smooth(0.55, 0.9, tt));
     });
   }
 
-  /* ------------------------------------------------------------ exterior shot */
+  /* ------------------------------------------------------------ exterior: a chase view from behind */
   const tctx = trail.getContext("2d")!;
-  const TRAIL_LIFE = 0.005;
-  let trailP = 0;
-  let trailSkip = 0;
-  let qBase: T3.Quaternion | null = null;
+  let trailDrawn = false;
+  let jetShown = true;
+  let jetAlpha = "";
   function updateJet(p: number, ext: number, t: number) {
     if (!jet || !THREE) return;
-    jetEl.style.opacity = String(ext);
+    // the kit's stage only renders while it's displayed, so keep it off for the rest of the ride
+    const want = warming || p > S.EXTERIOR[0][0] - 0.012;
+    if (want !== jetShown) {
+      jetShown = want;
+      jetEl.style.display = want ? "" : "none";
+    }
+    const a = smooth(0.12, 0.8, ext);
+    const alpha = a.toFixed(3);
+    if (alpha !== jetAlpha) jetEl.style.opacity = jetAlpha = alpha;
     if (ext <= 0) {
-      if (trailPts.L.length || trailPts.R.length) {
-        trailPts.L.length = trailPts.R.length = 0;
+      if (trailDrawn) {
+        tctx.setTransform(1, 0, 0, 1, 0, 0);
         tctx.clearRect(0, 0, trail.width, trail.height);
+        trailDrawn = false;
       }
       return;
     }
-    if (!qBase) qBase = new THREE.Quaternion().setFromEuler(new THREE.Euler(17 * RAD, 30 * RAD, -3 * RAD, "XYZ"));
-    // Roll into a steep bank in place first, then pull away and off the top-left of the screen.
+    // Rolls into a steep left bank first, then the nose swings left and it peels off out of frame.
     const raw = S.seg(p, S.JET_EXIT[0], S.JET_EXIT[1]);
-    const k = S.EASE.inOut(raw);
-    const kin = S.EASE.in(S.clamp((raw - 0.32) / 0.68));
-    const bank = -74 * S.EASE.inOut(S.clamp(raw / 0.42));
-    const turn = 38 * S.EASE.in(S.clamp((raw - 0.2) / 0.8));
-    const q = new THREE.Quaternion()
-      .setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn * RAD)
-      .multiply(qBase)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), bank * RAD));
-    const e = new THREE.Euler().setFromQuaternion(q, "XYZ");
-    const size = S.lerp(2.1, 0.95, S.EASE.outCubic(ext)) * S.lerp(1, 0.3, kin);
-    jet.set({
-      x: S.lerp(0.5, 0.54, ext) - 0.95 * kin + Math.sin(t * 0.7) * 0.004,
-      y: S.lerp(0.5, 0.52, ext) - 0.42 * kin + Math.sin(t * 0.9) * 0.004,
-      size,
-      rotation: [e.x / RAD, e.y / RAD, e.z / RAD],
-    });
-    // contrails from both nozzles while it leaves
+    const bank = 76 * S.EASE.inOut(S.clamp(raw / 0.36));
+    const turnK = S.EASE.in(S.clamp((raw - 0.2) / 0.8));
+    const pull = S.EASE.in(S.clamp((raw - 0.3) / 0.7));
+    // camera 12° above its flight path · heading (nose into the screen, turning left) · a little pull · the roll
+    qJet
+      .setFromAxisAngle(AX, 12 * RAD)
+      .multiply(qTmp.setFromAxisAngle(AY, (-90 + 52 * turnK) * RAD))
+      .multiply(qTmp.setFromAxisAngle(AZ, -7 * turnK * RAD))
+      .multiply(qTmp.setFromAxisAngle(AX, bank * RAD));
+    eul.setFromQuaternion(qJet, "XYZ");
+    const bob = reduced ? 0 : 1;
+    const x = 0.5 - 1.05 * pull + Math.sin(t * 0.7) * 0.003 * bob;
+    const y = 0.58 - 0.17 * pull + Math.sin(t * 0.9) * 0.003 * bob;
+    const size = S.lerp(2.2, 0.9, smooth(0.1, 1, ext)) * S.lerp(1, 0.42, pull); // dolly back from just behind the tail
+    jet.set({ x, y, size, rotation: [eul.x / RAD, eul.y / RAD, eul.z / RAD] });
+    drawContrails(x, y, size, a * (1 - smooth(0.82, 1, raw)), t);
+  }
+
+  /**
+   * Contrails streaming back from both engines toward the camera. Projected with the same pinhole the kit
+   * uses for the jet (and this frame's pose), so they stay glued to the nozzles; a straight line in 3D is a
+   * straight line on screen, so each trail is one tapered polygon with a gradient along it.
+   */
+  function drawContrails(x: number, y: number, size: number, alpha: number, t: number) {
     const dpr = trail.width / W;
     tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     tctx.clearRect(0, 0, W, H);
-    if (Math.abs(p - trailP) > 0.003) {
-      // jumped (scrub): don't connect, and skip a frame — the kit projects anchors with last frame's pose
-      trailPts.L.length = trailPts.R.length = 0;
-      trailSkip = 2;
-    }
-    trailP = p;
-    if (k <= 0.02 || !jet.anchorsLocal || trailSkip-- > 0) return;
-    for (const side of ["L", "R"] as const) {
-      const eng = jet.anchorsLocal[`engine${side}`];
-      const a = eng && jet.anchor([eng[0] + 0.33, eng[1], eng[2]])();
-      const pts = trailPts[side];
-      if (a) pts.push({ x: a.x, y: a.y, t: p });
-      while (pts.length && p - pts[0].t > TRAIL_LIFE) pts.shift();
-      for (let i = 1; i < pts.length; i++) {
-        const life = 1 - (p - pts[i].t) / TRAIL_LIFE;
-        tctx.strokeStyle = `rgba(243,244,242,${(0.5 * life * life).toFixed(3)})`;
-        tctx.lineWidth = 1 + 2 * (1 - life);
-        tctx.beginPath();
-        tctx.moveTo(pts[i - 1].x, pts[i - 1].y);
-        tctx.lineTo(pts[i].x, pts[i].y);
-        tctx.stroke();
+    trailDrawn = true;
+    const anchors = jet?.anchorsLocal;
+    if (alpha < 0.01 || !anchors) return;
+    const f = H / 2 / KIT_TAN;
+    const d = Math.max(1.15, H / (KIT_TAN * Math.max(1, size * Math.min(W, H))));
+    const ox = x * W;
+    const oy = y * H;
+    for (const name of ENGINES) {
+      const e = anchors[name];
+      if (!e) continue;
+      const pts: { x: number; y: number; w: number; a: number }[] = [];
+      for (let i = 0; i < 52; i++) {
+        const s = 0.05 * (Math.pow(1.12, i) - 1); // denser near the nozzle
+        v3.set(e[0] + 0.36 + s, e[1], e[2]).applyQuaternion(qJet);
+        const depth = d - v3.z;
+        if (depth < 0.08 * d) break;
+        const px = ox + (f * v3.x) / depth;
+        const py = oy - (f * v3.y) / depth;
+        const w = Math.min(60, (f * (0.0045 + 0.007 * s)) / depth);
+        const k = smooth(0.04, 0.4, s) * (1 - smooth(0.7, 2.8, s)) * (1 - smooth(10, 40, w));
+        pts.push({ x: px, y: py, w, a: k });
+        if (Math.abs(px - W / 2) > W * 2 || Math.abs(py - H / 2) > H * 2) break;
       }
+      if (pts.length < 3) continue;
+      const p0 = pts[0];
+      const pn = pts[pts.length - 1];
+      const len = Math.hypot(pn.x - p0.x, pn.y - p0.y);
+      if (len < 2) continue;
+      const nx = -(pn.y - p0.y) / len;
+      const ny = (pn.x - p0.x) / len;
+      for (const [wk, ak] of [
+        [3.2, 0.09],
+        [1, 0.55],
+      ] as const) {
+        const g = tctx.createLinearGradient(p0.x, p0.y, pn.x, pn.y);
+        const step = Math.max(1, Math.floor(pts.length / 14));
+        for (let i = 0; i < pts.length; i += step) {
+          const q = pts[i];
+          g.addColorStop(S.clamp(Math.hypot(q.x - p0.x, q.y - p0.y) / len), `rgba(243,244,242,${(q.a * ak * alpha).toFixed(3)})`);
+        }
+        g.addColorStop(1, `rgba(243,244,242,${(pn.a * ak * alpha).toFixed(3)})`);
+        tctx.fillStyle = g;
+        tctx.beginPath();
+        pts.forEach((q, i) => (i ? tctx.lineTo(q.x + nx * q.w * wk, q.y + ny * q.w * wk) : tctx.moveTo(q.x + nx * q.w * wk, q.y + ny * q.w * wk)));
+        for (let i = pts.length - 1; i >= 0; i--) tctx.lineTo(pts[i].x - nx * pts[i].w * wk, pts[i].y - ny * pts[i].w * wk);
+        tctx.closePath();
+        tctx.fill();
+      }
+    }
+    // anti-collision strobes: a white double flash on each wingtip
+    if (reduced) return;
+    const ph = (t % 1.3) / 1.3;
+    const flashK = Math.max(1 - Math.abs(ph - 0.03) / 0.03, 1 - Math.abs(ph - 0.15) / 0.03, 0);
+    if (flashK <= 0) return;
+    for (const name of ["wingtipL", "wingtipR"]) {
+      const e = anchors[name];
+      if (!e) continue;
+      v3.set(e[0], e[1], e[2]).applyQuaternion(qJet);
+      const depth = d - v3.z;
+      if (depth <= 0.05) continue;
+      const px = ox + (f * v3.x) / depth;
+      const py = oy - (f * v3.y) / depth;
+      const r = Math.max(10, (f * 0.07) / depth);
+      const g = tctx.createRadialGradient(px, py, 0, px, py, r);
+      g.addColorStop(0, `rgba(255,255,255,${(0.95 * flashK * alpha).toFixed(3)})`);
+      g.addColorStop(0.18, `rgba(255,255,255,${(0.5 * flashK * alpha).toFixed(3)})`);
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      tctx.fillStyle = g;
+      tctx.fillRect(px - r, py - r, r * 2, r * 2);
     }
   }
 
   /* ------------------------------------------------------------ popups + leader line */
   function updatePopups(p: number) {
     let leaderOn = false;
+    // cards pin next to their world point only where there's room; elsewhere they keep their CSS spot
+    const pinOK = W >= 900 && H >= 560 && !portrait && !!camera;
     for (const pop of pops) {
-      if (!pop.el) continue;
+      const el = pop.el;
+      if (!el) continue;
       const on = p >= pop.d.p0 && p < pop.d.p1;
       if (on !== pop.on) {
         pop.on = on;
-        pop.el.classList.toggle("on", on);
+        el.classList.toggle("on", on);
+        el.toggleAttribute("inert", !on); // hidden cards keep their links out of the tab order
       }
-      if (!on || !pop.d.anchor || portrait || !camera || !THREE) {
-        if (pop.d.anchor && pop.el.hasAttribute("data-pinned")) {
-          pop.el.style.transform = "";
-          pop.el.removeAttribute("data-pinned");
+      if (!pop.d.anchor) continue;
+      if (!pinOK) {
+        if (el.hasAttribute("data-pinned")) {
+          el.style.transform = "";
+          el.removeAttribute("data-pinned");
         }
         continue;
       }
+      if (!on) continue; // fading out: stay where it was
       const named = pop.d.anchor.name ? world?.anchors[pop.d.anchor.name] : undefined;
       const o = S.ZONE_OFFSET[pop.d.anchor.zone];
       const at = pop.d.anchor.at;
-      if (named) v3.set(named[0], named[1], named[2]).project(camera);
-      else v3.set(o[0] + at[0], o[1] + at[1], o[2] + at[2]).project(camera);
+      if (named) v3.set(named[0], named[1], named[2]).project(camera!);
+      else v3.set(o[0] + at[0], o[1] + at[1], o[2] + at[2]).project(camera!);
       if (v3.z > 1 || Math.abs(v3.x) > 1.05 || Math.abs(v3.y) > 1.05) continue;
       const ax = (v3.x * 0.5 + 0.5) * W;
       const ay = (0.5 - v3.y * 0.5) * H;
-      const card = { width: pop.el.offsetWidth, height: pop.el.offsetHeight };
+      const cw = el.offsetWidth;
+      const chh = el.offsetHeight;
+      const margin = Math.max(40, W * 0.06);
       const toRight = ax < W * 0.5;
-      const cx = toRight ? Math.max(ax + 110, W - card.width - Math.max(40, W * 0.06)) : Math.min(ax - 110 - card.width, Math.max(40, W * 0.06));
-      const cy = S.clamp(Math.min(ay - card.height - 70, H * 0.12), 84, H - card.height - 96);
-      pop.el.style.transform = `translate3d(${cx.toFixed(1)}px,${cy.toFixed(1)}px,0)`;
-      pop.el.setAttribute("data-pinned", "");
-      const ex = toRight ? cx : cx + card.width;
-      const ey = Math.min(cy + card.height * 0.5, Math.max(cy + 28, ay));
+      const cx = S.clamp(toRight ? Math.max(ax + 110, W - cw - margin) : Math.min(ax - 110 - cw, margin), 16, W - cw - 16);
+      const cy = S.clamp(Math.min(ay - chh - 70, H * 0.12), 84, Math.max(84, H - chh - 96));
+      el.style.transform = `translate3d(${cx.toFixed(1)}px,${cy.toFixed(1)}px,0)`;
+      el.setAttribute("data-pinned", "");
+      const ex = toRight ? cx : cx + cw;
+      const ey = Math.min(cy + chh * 0.5, Math.max(cy + 28, ay));
       leaderLine.setAttribute("x1", ax.toFixed(1));
       leaderLine.setAttribute("y1", ay.toFixed(1));
       leaderLine.setAttribute("x2", ex.toFixed(1));
@@ -637,14 +815,19 @@ export function startFlight(root: HTMLElement): () => void {
     disposed = true;
     cancelAnimationFrame(raf);
     removeEventListener("scroll", readScroll);
-    removeEventListener("wheel", stopAuto);
-    removeEventListener("touchstart", stopAuto);
-    removeEventListener("keydown", stopAuto);
-    removeEventListener("resize", layout);
+    removeEventListener("wheel", onInput);
+    removeEventListener("touchstart", onInput);
+    removeEventListener("keydown", onInput);
+    removeEventListener("resize", onResize);
     autoBtn?.removeEventListener("click", onAuto);
+    canvas.removeEventListener("webglcontextlost", onLost);
+    canvas.removeEventListener("webglcontextrestored", onRestored);
     jet?.destroy();
     world?.dispose();
-    renderer?.dispose();
+    if (renderer) {
+      renderer.dispose();
+      renderer.forceContextLoss(); // hand the GL context back now, not whenever GC gets to it
+    }
     cockpits.innerHTML = "";
   };
 }

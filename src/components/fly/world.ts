@@ -51,8 +51,11 @@ interface Placement {
   scale?: number;
 }
 
-/** Builds the four flight zones from the art modules, in the site's white-hairline look. */
-export function buildWorld(THREE: Three, fontFamily: string): World {
+/**
+ * Builds the four flight zones from the art modules, in the site's white-hairline look. `breathe` is
+ * awaited between zones so the page stays responsive (the cockpit and intro are already on screen).
+ */
+export async function buildWorld(THREE: Three, fontFamily: string, breathe: () => Promise<void>): Promise<World> {
   const scene = new THREE.Scene();
   const uniforms = {
     uFogNear: { value: 150 },
@@ -217,40 +220,58 @@ export function buildWorld(THREE: Three, fontFamily: string): World {
   /* ---------------- Zone A: KJAX, the 125th FW ramp, the climb-out and the cloud we fly into */
   const airport = buildAirport();
   add(zones.A, airport);
+  await breathe();
   const f15 = buildF15();
   const spots = [1, 2, 3, 4, 5, 6].map((i) => airport.anchors?.[`f15_${i}`] ?? ([-110, 0, -330 - (i - 1) * 60] as Vec3));
   for (const s of spots) add(zones.A, f15, { pos: s, rotY: -Math.PI / 2 }); // nose toward the taxiway (+x)
+  await breathe();
   add(zones.A, buildFarmland(11, { size: 16000 }), { pos: [12000, 0, -1200] });
+  await breathe();
   add(zones.A, buildCloud(7, { length: 1500, width: 1000, height: 360 }), { pos: [3350, 430, -980], rotY: Math.PI / 2 });
+  await breathe();
   for (const [i, x, y, z] of [
     [21, 2600, 520, -2600],
     [22, 3600, 380, 900],
     [23, 6200, 600, -2200],
     [24, 7400, 420, 1600],
-  ]) add(zones.A, buildCloud(i, { length: 700, width: 500, height: 220 }), { pos: [x, y, z] });
+  ]) {
+    add(zones.A, buildCloud(i, { length: 700, width: 500, height: 220 }), { pos: [x, y, z] });
+    await breathe();
+  }
 
   /* ---------------- Zone C: Amelia Island at 13,500 ft, then inland for the ZADE leg */
   const coast = buildCoast();
   add(zones.C, coast);
+  await breathe();
   add(zones.C, buildFarmland(31, { size: 36000 }), { pos: [-24000, 0, -6000] });
+  await breathe();
   for (const [i, x, y, z, l] of [
     [41, -1500, 2600, 1500, 900],
     [42, 2600, 2300, -4500, 1100],
     [43, -7000, 2900, -7000, 900],
     [44, -11000, 3200, -11000, 1300],
     [45, -4200, 3400, -12500, 800],
-  ]) add(zones.C, buildCloud(i, { length: l, width: l * 0.7, height: 260 }), { pos: [x, y, z] });
+  ]) {
+    add(zones.C, buildCloud(i, { length: l, width: l * 0.7, height: 260 }), { pos: [x, y, z] });
+    await breathe();
+  }
 
-  /* ---------------- Zone E: FL410 over a broken deck (turbulence) */
-  add(zones.E, buildCloudDeck(51, { size: 46000 }), { pos: [0, 2600, 0] });
+  /* ---------------- Zone E: the Beechjet in the cloud tops at night (turbulence) */
+  // one deck (the slowest thing to build) serves both high-altitude legs; they're never on screen together
+  const deck = buildCloudDeck(51, { size: 46000 });
+  add(zones.E, deck, { pos: [0, 2600, 0] });
+  await breathe();
   for (const [i, x, z] of [
     [52, 2500, -3800],
     [53, 7800, 2600],
     [54, 14000, -1600],
-  ]) add(zones.E, buildCloud(i, { length: 1800, width: 1300, height: 1400 }), { pos: [x, 3100, z] });
+  ]) {
+    add(zones.E, buildCloud(i, { length: 1800, width: 1300, height: 1400 }), { pos: [x, 3100, z] });
+    await breathe();
+  }
 
   /* ---------------- Zone F: sunrise over the deck (Slate) */
-  add(zones.F, buildCloudDeck(61, { size: 50000 }), { pos: [0, 2400, 0] });
+  add(zones.F, deck, { pos: [0, 2400, 0], rotY: Math.PI, scale: 50000 / 46000 }); // turned around: a different sky
   const sun = add(scene, buildSun(), { rotY: -Math.PI / 2, scale: 22 });
   sun.visible = false;
   const stars = add(scene, buildStars());

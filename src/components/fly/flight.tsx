@@ -8,7 +8,8 @@ const place = (id: string) => POPUPS.find((p) => p.id === id)?.place ?? "left";
 
 function Pop({ id, chip, children }: { id: string; chip?: boolean; children: React.ReactNode }) {
   return (
-    <section className={`pop${chip ? " pop-chip" : ""}`} data-pop={id} data-place={place(id)}>
+    // inert until the engine shows it, so hidden cards keep their links out of the tab order
+    <section className={`pop${chip ? " pop-chip" : ""}`} data-pop={id} data-place={place(id)} inert>
       <div className="pop-card">{children}</div>
     </section>
   );
@@ -174,14 +175,14 @@ export function Flight() {
             <span className="node" aria-hidden="true" />
             London Zade
           </Link>
-          <nav className="fly-rail" aria-label="Chapters">
+          <div className="fly-rail" aria-hidden="true">
             {CHAPTERS.map((c) => (
               <span key={c.id} data-chapter={c.id}>
                 {c.label}
                 <i aria-hidden="true" />
               </span>
             ))}
-          </nav>
+          </div>
           <div className="fly-ctl">
             <button type="button" data-autopilot aria-pressed="false">
               <span aria-hidden="true">▶</span> Autopilot

@@ -3,15 +3,24 @@
  *
  * FRONT: big O-470 cowling over the glareshield with a spinning 3-blade prop, a steam six-pack
  * (ASI / AI / ALT / TC / DG / VSI), manifold-pressure + tach for the constant-speed prop, a modern
- * centre stack (audio panel, big GPS/NAV/COM with a jump-run map, NAV/COM, transponder on 1200),
- * throttle / prop / mixture, cowl-flap lever, a glareshield jump-light box and an ALT 13,500 placard.
+ * centre stack (audio panel, big GPS/NAV/COM with a north-up jump-run map, NAV/COM, transponder on
+ * 1200), throttle / prop / mixture, cowl-flap lever, a glareshield jump-light box and an ALT 13,500
+ * placard. The whole 182 segment is flown heading 360 (north up Amelia Island), so the whiskey
+ * compass, the GPS desired track and the jump-run placard all say north.
  *
  * SIDE (dir "right"): looking across the empty right-seat bay at the roll-up jump door. The opening
- * (x 470…1480, y 160…700) is a hole in the cabin frame. The door (data-part="door") is drawn BEHIND
- * the frame, so when the engine slides it up (translateY → −560) it disappears into the headliner.
+ * (x 470…1480, y 160…700) is a hole in the cabin frame. The outside (wing underside, lift strut, step)
+ * and the door (data-part="door") share one STATIC group clipped to the opening (clipPath c182-door),
+ * drawn under the frame: when the engine slides the door up (translateY → −560) it disappears into the
+ * headliner, and nothing can paint above the SVG box (phones show .ck with overflow visible).
  *
- * Hooks: needles asi, alt, vsi, hdg (rotating compass card), man, rpm · attitude · yoke · prop ·
- * door (side) · a jumper altimeter in the side view also carries data-needle="alt".
+ * Needles (engine: deg = data-from + (data-to − data-from) · norm), tuned to the 182 segment
+ * (85 KIAS, 13,500 ft level, heading 360, power 0.55…0.9, 22° right bank on jump run):
+ *   asi −45…330 (Cessna layout: 40 kt at 1 o'clock, 1.875°/kt → 85 kt at 114°) · alt 0…360 (100-ft hand)
+ *   alt2 0…360 (1,000-ft hand, 126° at 13,500) · vsi −260…80 (0 fpm at 9 o'clock) · hdg card 0…−360
+ *   turn −30…30 (turn-coordinator airplane, about its hub) · rpm 14…55.5 (≈2,250–2,400 RPM, governed)
+ *   man −132.6…−44.4 (≈15–17 inHg: full throttle at 13,500 ft is ≈17 in a normally aspirated O-470)
+ * Parts: attitude · yoke · prop (front) · door (side). The jumpers' altimeter in the side view is static.
  */
 import type { CockpitArt } from "../types";
 import { rng } from "../geo";
@@ -19,6 +28,7 @@ import { annunciator, arc, attitude, circle, el, g, gauge, knob, line, path, pol
 
 type Pt = [number, number];
 type RPt = [number, number, number?];
+type Sweep = [number, number];
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -131,13 +141,25 @@ function rivets(x1: number, y1: number, x2: number, y2: number, count: number, r
   return out.join("");
 }
 
-/** Square mounting flange with four corner screws behind a round instrument. */
-function mount(cx: number, cy: number, r: number) {
+/**
+ * Square mounting flange with corner screws behind a round instrument
+ * (corners: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left; skipped corners carry a knob).
+ */
+function mount(cx: number, cy: number, r: number, skip: number[] = []) {
   const R = r + 14;
-  return rect(cx - R, cy - R, 2 * R, 2 * R, "s1", 12) + [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => circle(cx + sx * (R - 8.5), cy + sy * (R - 8.5), 3, "s1")).join("");
+  const corners: Pt[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  return rect(cx - R, cy - R, 2 * R, 2 * R, "s1", 12) + corners.filter((_, i) => !skip.includes(i)).map(([sx, sy]) => circle(cx + sx * (R - 8.5), cy + sy * (R - 8.5), 3, "s1")).join("");
 }
 
-/** Small round gauge with a fixed needle (suction, ammeter, jumper gauges). */
+/** Knob offset into an instrument's lower case corners: just clear of the bezel ring (r + 7). */
+const knobK = (r: number) => (r + 20) * Math.SQRT1_2;
+
+/** Knurled adjustment knob (DG heading set / bug, altimeter baro set). */
+function knurl(cx: number, cy: number, r: number) {
+  return g({}, circle(cx, cy, r, "f s"), path(ticks(cx, cy, r - 2.6, r, 0, 330, 11), "s1"), circle(cx, cy, r * 0.42, "s1"));
+}
+
+/** Small round gauge with a fixed needle (suction, ammeter). */
 function mini(cx: number, cy: number, r: number, label: string, marks: [number, string][], v: number) {
   return g(
     {},
@@ -169,44 +191,68 @@ function dual(x: number, y: number, w: number, h: number, title: string, a: [str
 
 /* ───────────────────────────── instruments ───────────────────────────── */
 
-/** Needle in the kit's style (drawn pointing up, rotated by the engine about cx/cy). */
-function needle(name: string, cx: number, cy: number, len: number, value: number, w = 3) {
-  return g(
-    { "data-needle": name, "data-cx": cx, "data-cy": cy, transform: `rotate(${r2(value)} ${r2(cx)} ${r2(cy)})` },
-    path(`M${r2(cx - w)} ${r2(cy + 12)}L${r2(cx)} ${r2(cy - len)}L${r2(cx + w)} ${r2(cy + 12)}Z`, "f s"),
-  );
+/** Engine-driven pointer: tagged with its sweep so the engine maps norm 0…1 onto data-from…data-to. */
+function hook(name: string, cx: number, cy: number, sweep: Sweep, value: number, ...children: string[]) {
+  return g({ "data-needle": name, "data-cx": cx, "data-cy": cy, "data-from": sweep[0], "data-to": sweep[1], transform: `rotate(${r2(value)} ${r2(cx)} ${r2(cy)})` }, ...children);
+}
+
+/** Needle in the kit's style, drawn pointing up (rotated by the engine about cx/cy). */
+function needle(name: string, cx: number, cy: number, len: number, value: number, sweep: Sweep, w = 3) {
+  return hook(name, cx, cy, sweep, value, path(`M${r2(cx - w)} ${r2(cy + 12)}L${r2(cx)} ${r2(cy - len)}L${r2(cx + w)} ${r2(cy + 12)}Z`, "f s"));
 }
 
 /** Kit gauge without its needle, then dial extras, then the live needle and hub on top. */
-function dial(o: Parameters<typeof gauge>[0], extras: string[], name: string, value: number) {
-  return g({}, mount(o.cx, o.cy, o.r), gauge({ ...o, needle: undefined }), ...extras, needle(name, o.cx, o.cy, o.r - 16, value), circle(o.cx, o.cy, Math.max(4, o.r * 0.07), "f s"));
+function dial(o: Parameters<typeof gauge>[0], extras: string[], name: string, value: number, sweep: Sweep, skip: number[] = []) {
+  return g({}, mount(o.cx, o.cy, o.r, skip), gauge({ ...o, needle: undefined }), ...extras, needle(name, o.cx, o.cy, o.r - 16, value, sweep), circle(o.cx, o.cy, Math.max(4, o.r * 0.07), "f s"));
 }
 
+/** Airspeed: Cessna layout, 0 kt rests at 12 o'clock, 40 kt at 1 o'clock, 200 kt at 11 o'clock (linear above 40). */
+const asiDeg = (kt: number) => 30 + (kt - 40) * 1.875;
+const ASI: Sweep = [asiDeg(0), asiDeg(200)]; // −45…330: engine norm is ias / 200
+
 function asi(cx: number, cy: number, r: number) {
-  const a = (kt: number) => -140 + ((kt - 40) / 160) * 290;
+  const a = asiDeg;
   return dial(
-    { cx, cy, r, from: a(40), to: a(200), ticks: 16, major: 2, labels: [40, 60, 80, 100, 120, 140, 160, 180, 200].map((k) => [a(k), String(k)] as [number, string]), arcs: [[a(51), a(140)]] },
-    [path(arc(cx, cy, r - 13, a(40), a(95)), "s1"), path(arc(cx, cy, r - 6, a(140), a(175)), "s1"), line(...polar(cx, cy, r - 17, a(175)), ...polar(cx, cy, r - 1, a(175)), "s3"), T(cx, cy + r * 0.24, "KNOTS", 7)],
+    { cx, cy, r, from: a(40), to: a(200), ticks: 32, major: 4, labels: [40, 60, 80, 100, 120, 140, 160, 180, 200].map((k) => [a(k), String(k)] as [number, string]), arcs: [[a(56), a(140)]] },
+    [
+      path(arc(cx, cy, r - 13, a(50), a(95)), "s"), // flap range (white arc)
+      path(arc(cx, cy, r - 3.5, a(140), a(175)), "s1"), // caution range
+      path(arc(cx, cy, r - 8.5, a(140), a(175)), "s1"),
+      line(...polar(cx, cy, r - 17, a(175)), ...polar(cx, cy, r - 1, a(175)), "s3"), // Vne
+      circle(...polar(cx, cy, r - 9, 0), 2.2, "s1"), // needle stop
+      T(cx, cy - r * 0.3, "AIRSPEED", 6),
+      T(cx, cy + r * 0.27, "KNOTS", 7),
+    ],
     "asi",
-    a(84),
+    a(85),
+    ASI,
   );
 }
 
 function altimeter(cx: number, cy: number, r: number) {
   const labels = Array.from({ length: 10 }, (_, i) => [i * 36, String(i)] as [number, string]);
-  const [hx, hy] = polar(cx, cy, r * 0.42, 126);
+  // 1,000-ft hand: short and broad, drawn pointing up; the engine's alt2 norm puts it at 126° at 13,500
+  const L2 = r * 0.44;
+  const hand2 = path(`M${r2(cx - 4.6)} ${r2(cy + 8)}L${r2(cx - 3.4)} ${r2(cy - L2 * 0.7)}L${r2(cx)} ${r2(cy - L2)}L${r2(cx + 3.4)} ${r2(cy - L2 * 0.7)}L${r2(cx + 4.6)} ${r2(cy + 8)}Z`, "f s");
+  // 10,000-ft pointer: just its rim triangle (static: 13,500 for as long as the 182 is on screen)
+  const t10 = P([polar(cx, cy, r - 13, 48.6), polar(cx, cy, r - 2, 43.4), polar(cx, cy, r - 2, 53.8)], true);
+  const k = knobK(r);
   return dial(
     { cx, cy, r, from: 0, to: 352.8, ticks: 49, major: 5, labels },
     [
-      rect(cx + 8, cy - 6.5, 25, 13, "scr s1", 2),
-      T(cx + 20.5, cy, "29.92", 6.5, "middle", "tm"),
-      T(cx, cy - r * 0.36, "ALT", 8),
-      T(cx, cy + r * 0.22, "100 FT", 6.5),
-      path(`M${r2(cx)} ${r2(cy)}L${r2(hx)} ${r2(hy)}`, "s3"),
-      path(`M${r2(polar(cx, cy, r - 2, 48.6)[0])} ${r2(polar(cx, cy, r - 2, 48.6)[1])}l-4 9h8z`, "s1"),
+      rect(cx + 22, cy - 5.5, 28, 11, "scr s1", 2),
+      T(cx + 36, cy + 0.3, "29.92", 6, "middle", "tm"),
+      T(cx, cy - r * 0.37, "ALT", 8),
+      T(cx, cy - r * 0.2, "100 FT", 5.5),
+      path(t10, "f s"),
+      hook("alt2", cx, cy, [0, 360], 126, hand2),
+      knurl(cx - k, cy + k, 8.5),
+      T(cx - k + 13, cy + k + 5, "BARO", 5, "start"),
     ],
     "alt",
     180,
+    [0, 360],
+    [3],
   );
 }
 
@@ -215,29 +261,53 @@ function vsi(cx: number, cy: number, r: number) {
   const labels: [number, string][] = [[a(0), "0"], [a(5), "5"], [a(10), "10"], [a(15), "15"], [a(20), "20"], [a(-5), "5"], [a(-10), "10"], [a(-15), "15"]];
   return dial(
     { cx, cy, r, from: a(-20), to: a(20), ticks: 40, major: 5, labels },
-    [T(cx - r * 0.22, cy - r * 0.3, "UP", 7), T(cx - r * 0.22, cy + r * 0.3, "DN", 7), T(cx + r * 0.3, cy + r * 0.2, "FPM", 6.5)],
+    [T(cx - r * 0.22, cy - r * 0.3, "UP", 7), T(cx - r * 0.22, cy + r * 0.3, "DN", 7), T(cx + r * 0.3, cy + r * 0.2, "FPM", 6.5), T(cx + r * 0.3, cy + r * 0.34, "×100", 5.5)],
     "vsi",
     -90,
+    [a(-20), a(20)], // −260…80: 0 fpm at 9 o'clock, ±2,000 fpm full scale
   );
 }
+
+/** Manifold pressure: ≈15 inHg on the reduced-power jump run, ≈17 at full throttle (13,500 ft, normally aspirated). */
+const manDeg = (inHg: number) => -135 + ((inHg - 10) / 25) * 270;
+const MAN: Sweep = (() => {
+  // engine norm = 0.2 + 0.7 · power; power 0.55 → 15.0 inHg, power 0.9 → 17.0 inHg
+  const n0 = 0.2 + 0.7 * 0.55, n1 = 0.2 + 0.7 * 0.9;
+  const k = (manDeg(17) - manDeg(15)) / (n1 - n0);
+  return [r2(manDeg(15) - n0 * k), r2(manDeg(15) + (1 - n0) * k)];
+})();
 
 function manifold(cx: number, cy: number, r: number) {
-  const a = (h: number) => -135 + ((h - 10) / 25) * 270;
   return dial(
-    { cx, cy, r, from: -135, to: 135, ticks: 25, major: 5, labels: ["10", "15", "20", "25", "30", "35"], arcs: [[a(15), a(23)]] },
-    [T(cx, cy - r * 0.18, "IN HG", 6.5), T(cx, cy + r * 0.62, "MAN PRESS", 6.5)],
+    { cx, cy, r, from: -135, to: 135, ticks: 25, major: 5, labels: ["10", "15", "20", "25", "30", "35"], arcs: [[manDeg(15), manDeg(23)]] },
+    [T(cx, cy + r * 0.56, "MAN PRESS", 6.5), T(cx, cy + r * 0.74, "IN HG", 6)],
     "man",
-    a(23),
+    manDeg(15.6),
+    MAN,
   );
 }
 
+/** Tach: the constant-speed prop holds ≈2,250 (jump run) to 2,400 RPM (climb power). */
+const rpmDeg = (rpm: number) => -135 + (rpm / 3500) * 270;
+const RPM: Sweep = (() => {
+  // engine norm = 0.15 + 0.8 · power; power 0.55 → 2,250 RPM, power 0.9 → 2,400 RPM
+  const n0 = 0.15 + 0.8 * 0.55, n1 = 0.15 + 0.8 * 0.9;
+  const k = (rpmDeg(2400) - rpmDeg(2250)) / (n1 - n0);
+  return [r2(rpmDeg(2250) - n0 * k), r2(rpmDeg(2250) + (1 - n0) * k)];
+})();
+
 function tach(cx: number, cy: number, r: number) {
-  const a = (rpm: number) => -135 + (rpm / 3500) * 270;
   return dial(
-    { cx, cy, r, from: -135, to: 135, ticks: 35, major: 5, labels: ["0", "5", "10", "15", "20", "25", "30", "35"], arcs: [[a(2100), a(2400)]] },
-    [line(...polar(cx, cy, r - 17, a(2400)), ...polar(cx, cy, r - 1, a(2400)), "s3"), rect(cx - 17, cy + r * 0.2, 34, 11, "scr s1", 2), T(cx, cy + r * 0.2 + 5.5, "4218.6", 6.5, "middle", "tm"), T(cx, cy + r * 0.62, "RPM x100", 6.5)],
+    { cx, cy, r, from: -135, to: 135, ticks: 35, major: 5, labels: ["0", "5", "10", "15", "20", "25", "30", "35"], arcs: [[rpmDeg(2100), rpmDeg(2400)]] },
+    [
+      line(...polar(cx, cy, r - 17, rpmDeg(2400)), ...polar(cx, cy, r - 1, rpmDeg(2400)), "s3"),
+      rect(cx - 17, cy + r * 0.27, 34, 11, "scr s1", 2),
+      T(cx, cy + r * 0.27 + 5.5, "4218.6", 6.5, "middle", "tm"),
+      T(cx, cy + r * 0.62, "RPM x100", 6.5),
+    ],
     "rpm",
-    a(2400),
+    rpmDeg(2300),
+    RPM,
   );
 }
 
@@ -253,7 +323,7 @@ function ai(cx: number, cy: number, r: number) {
   );
 }
 
-/** Turn coordinator: fixed airplane symbol, rate marks and the inclinometer ball. */
+/** Turn coordinator: rate marks, inclinometer ball and the miniature airplane, which banks with the engine. */
 function turnCoord(cx: number, cy: number, r: number) {
   const bc: Pt = [cx, cy - r * 0.25], R1 = r * 0.66, R2 = R1 + 12;
   const [o0x, o0y] = polar(bc[0], bc[1], R2, 156), [o1x, o1y] = polar(bc[0], bc[1], R2, 204);
@@ -264,6 +334,7 @@ function turnCoord(cx: number, cy: number, r: number) {
     return `M${r2(x0)} ${r2(y0)}L${r2(x1)} ${r2(y1)}`;
   };
   const [bx, by] = polar(bc[0], bc[1], R1 + 6, 180);
+  const hy = cy - 2;
   return g(
     {},
     mount(cx, cy, r),
@@ -277,8 +348,15 @@ function turnCoord(cx: number, cy: number, r: number) {
     path(tubeD, "s1"),
     path(wire(173) + wire(187), "s1"),
     circle(bx, by, 5.5, "f s"),
-    path(`M${cx - r * 0.66} ${cy - 2}H${cx - 10}M${cx + 10} ${cy - 2}H${cx + r * 0.66}M${cx} ${cy - 9}V${cy - 20}`, "s3"),
-    circle(cx, cy - 2, 8, "f s"),
+    hook(
+      "turn",
+      cx,
+      hy,
+      [-30, 30],
+      0,
+      path(`M${r2(cx - r * 0.66)} ${hy}H${cx - 10}M${cx + 10} ${hy}H${r2(cx + r * 0.66)}M${cx} ${hy - 7}V${hy - 18}`, "s3"),
+      circle(cx, hy, 8, "f s"),
+    ),
   );
 }
 
@@ -298,19 +376,20 @@ function dg(cx: number, cy: number, r: number) {
     const [tx, ty] = polar(cx, cy, r - 25, a);
     card.push(text(tx, ty, lab, { size: a % 90 === 0 ? 12 : 10, cls: "tm", a: { transform: `rotate(${a} ${r2(tx)} ${r2(ty)})` } }));
   }
+  const k = knobK(r);
   return g(
     {},
-    mount(cx, cy, r),
+    mount(cx, cy, r, [2, 3]),
     circle(cx, cy, r + 7, "f s"),
     circle(cx, cy, r, "face s1"),
-    g({ "data-needle": "hdg", "data-cx": cx, "data-cy": cy, transform: `rotate(0 ${cx} ${cy})` }, ...card),
+    hook("hdg", cx, cy, [0, -360], 0, ...card),
     path(ticks(cx, cy, r + 1, r + 6, 45, 315, 6), "s1"),
     path(`M${cx - 6} ${cy - r - 1}h12l-6 12z`, "f s"),
     path(`M${cx} ${cy - 24}V${cy + 22}M${cx - 24} ${cy - 3}H${cx + 24}M${cx - 9} ${cy + 17}H${cx + 9}`, "s3"),
-    knob(cx - r * 0.78, cy + r * 0.78, 9, -20),
-    knob(cx + r * 0.78, cy + r * 0.78, 9, 30),
-    T(cx - r * 0.78, cy + r * 0.78 + 16, "PUSH", 6),
-    T(cx + r * 0.78, cy + r * 0.78 + 16, "HDG", 6),
+    knurl(cx - k, cy + k, 8.5),
+    knurl(cx + k, cy + k, 8.5),
+    T(cx - k + 13, cy + k + 5, "PUSH", 5, "start"),
+    T(cx + k - 13, cy + k + 5, "HDG", 5, "end"),
   );
 }
 
@@ -350,9 +429,10 @@ function audioPanel(x: number, y: number, w: number, h: number) {
   return g({}, ...parts);
 }
 
+/** GNS-430-style GPS/NAV/COM: frequency column plus a north-up map of the jump run up Amelia Island. */
 function gps(x: number, y: number, w: number, h: number) {
   const sx = x + 52, sy = y + 10, sw = 206, sh = 108, mx = sx + 66;
-  const ax = mx + 100, ay = sy + 62;
+  const jx = sx + 136, oy = sy + 88; // jump-run line, ownship
   const map = [
     T(sx + 32, sy + 13, "122.900", 9.5, "middle", "tm"),
     T(sx + 32, sy + 27, "123.450", 9.5),
@@ -363,19 +443,24 @@ function gps(x: number, y: number, w: number, h: number) {
     T(sx + 32, sy + 88, "ENR", 8),
     line(mx, sy, mx, sy + sh, "s1"),
     T(mx + 5, sy + 9, "GS 82KT", 7.5, "start", "tm"),
-    T(sx + sw - 5, sy + 9, "DTK 270°", 7.5, "end", "tm"),
+    T(sx + sw - 5, sy + 9, "DTK 360°", 7.5, "end", "tm"),
     line(mx, sy + 17, sx + sw, sy + 17, "s1"),
+    // Amelia Island: Atlantic beach to the east, the Amelia River behind it
     path(smoothPath([[sx + sw - 16, sy + 17], [sx + sw - 22, sy + 36], [sx + sw - 12, sy + 55], [sx + sw - 21, sy + 78], [sx + sw - 14, sy + sh]]), "s1"),
-    path(dashes(ax - 12, ay, mx + 8, ay, 5, 4), "s1"),
-    path(arc(ax, ay, 34, 215, 325), "s1"),
-    circle(mx + 38, ay + 10, 4, "s1"),
-    circle(mx + 38, ay + 10, 9, "s1"),
-    T(mx + 38, ay + 26, "DZ", 7, "middle", "tm"),
-    line(mx + 62, ay - 6, mx + 62, ay + 6, "s"),
-    T(mx + 62, ay - 13, "GRN", 6.5),
+    path(smoothPath([[sx + 114, sy + 17], [sx + 108, sy + 38], [sx + 116, sy + 60], [sx + 110, sy + 84], [sx + 115, sy + sh]]), "s1 dim"),
+    // jump run: due north through the DZ, green light short of the target
+    path(dashes(jx, oy - 14, jx, sy + 20, 5, 4), "s1"),
+    path(arc(jx, oy, 20, -62, 62), "s1"),
+    circle(jx, sy + 34, 4, "s1"),
+    circle(jx, sy + 34, 9, "s1"),
+    T(jx + 13, sy + 34, "DZ", 7, "start", "tm"),
+    line(jx - 6, sy + 58, jx + 6, sy + 58, "s"),
+    T(jx + 10, sy + 58, "GRN", 6.5, "start"),
+    // a VOR to the west
     circle(mx + 22, sy + 32, 3.5, "s1"),
     path(`M${mx + 22} ${sy + 25}v3M${mx + 22} ${sy + 36}v3M${mx + 15} ${sy + 32}h3M${mx + 26} ${sy + 32}h3`, "s1"),
-    path(`M${ax - 9} ${ay}H${ax + 9}M${ax - 3} ${ay - 9}V${ay + 9}M${ax + 7} ${ay - 4}V${ay + 4}`, "s"),
+    // ownship, nose up
+    path(`M${jx} ${oy - 9}V${oy + 9}M${jx - 9} ${oy - 3}H${jx + 9}M${jx - 4} ${oy + 7}H${jx + 4}`, "s"),
     T(mx + 5, sy + sh - 8, "JUMP RUN", 6.5, "start"),
   ];
   const parts = [
@@ -436,27 +521,51 @@ function xpdr(x: number, y: number, w: number, h: number) {
 
 /* ───────────────────────────── panel sections ───────────────────────────── */
 
+/** Panel clock (left of the phone crop, so it never shows sliced). */
+function clock(cx: number, cy: number, r: number) {
+  return g(
+    {},
+    circle(cx, cy, r + 5, "f s"),
+    circle(cx, cy, r, "face s1"),
+    path(ticks(cx, cy, r - 6, r - 1, 0, 330, 11), "s1"),
+    path(ticks(cx, cy, r - 9, r - 1, 0, 270, 3), "s"),
+    T(cx, cy + r * 0.45, "CLOCK", 5),
+    line(cx, cy, ...polar(cx, cy, r * 0.55, 305), "s"),
+    line(cx, cy, ...polar(cx, cy, r * 0.8, 60), "s"),
+    line(cx, cy, ...polar(cx, cy, r * 0.82, 150), "s1"),
+    circle(cx, cy, 2.6, "f s"),
+  );
+}
+
+/**
+ * Left column. Phones only see x ≥ 360, so every text-bearing item here sits wholly right of that
+ * (OAT window, annunciators, gauges, knob labels) or wholly left of it (clock, test button, ignition).
+ */
 function leftColumn(rnd: () => number) {
   const p: string[] = [];
-  // clock / OAT / volts unit
-  p.push(rect(306, 666, 178, 42, "f s", 5), rect(314, 673, 104, 28, "scr s1", 3), T(366, 687, "OAT +04°C", 10, "middle", "tm"));
-  for (let i = 0; i < 3; i++) p.push(rect(426 + i * 18, 680, 14, 14, "f s1", 3));
-  p.push(annunciator(306, 722, 86, 26, "LOW VAC"), annunciator(398, 722, 86, 26, "LOW VOLTS"), annunciator(306, 754, 86, 26, "OIL PRESS"), annunciator(398, 754, 86, 26, "LOW FUEL"));
-  p.push(mini(348, 836, 30, "SUCTION", [[-60, "3"], [60, "7"]], 4), mini(444, 836, 30, "AMPS", [[-60, "−"], [60, "+"]], 14));
-  [["PANEL", -40], ["RADIO", 10], ["POST", -20]].forEach(([s, d], i) => p.push(knob(330 + i * 44, 908, 11, d as number), T(330 + i * 44, 929, s as string, 6)));
-  p.push(circle(466, 908, 9, "f s"), circle(466, 908, 4, "s1"), T(466, 929, "ALT AIR", 6));
+  // OAT / volts unit: buttons on the left, the readout on the right
+  p.push(rect(306, 666, 178, 42, "f s", 5));
+  for (let i = 0; i < 3; i++) p.push(rect(314 + i * 15, 680, 11, 14, "f s1", 3));
+  p.push(rect(366, 673, 110, 28, "scr s1", 3), T(421, 687, "OAT +04°C", 10, "middle", "tm"));
+  // annunciators (2 × 2) with their test button
+  p.push(annunciator(368, 718, 64, 32, "LOW\nVAC"), annunciator(436, 718, 64, 32, "LOW\nVOLTS"), annunciator(368, 754, 64, 32, "OIL\nPRESS"), annunciator(436, 754, 64, 32, "LOW\nFUEL"));
+  p.push(circle(327, 742, 11, "f s"), circle(327, 742, 6, "s1"), T(327, 762, "TEST", 5.5));
+  // clock, suction, ammeter
+  p.push(clock(327, 836, 24), mini(399, 836, 27, "SUCTION", [[-60, "3"], [60, "7"]], 4), mini(467, 836, 27, "AMPS", [[-60, "−"], [60, "+"]], 14));
+  ([["PANEL", 327, -40], ["RADIO", 384, 10], ["POST", 428, -20]] as [string, number, number][]).forEach(([s, x, d]) => p.push(knob(x, 908, 11, d), T(x, 929, s, 6)));
+  p.push(circle(472, 908, 9, "f s"), circle(472, 908, 4, "s1"), T(472, 929, "ALT AIR", 6));
   // ignition / master / switch row
-  const ix = 336, iy = 1018;
-  const [k0x, k0y] = polar(ix, iy, 13, 215), [k1x, k1y] = polar(ix, iy, 13, 35);
-  p.push(circle(ix, iy, 24, "f s"), circle(ix, iy, 15, "s1"), path(`M${r2(k0x)} ${r2(k0y)}L${r2(k1x)} ${r2(k1y)}`, "s3"));
-  [[-72, "OFF"], [-36, "R"], [0, "L"], [36, "BOTH"], [74, "START"]].forEach(([d, s]) => p.push(T(...polar(ix, iy, 33, d as number), s as string, 6)));
+  const ix = 318, iy = 1020;
+  const [k0x, k0y] = polar(ix, iy, 12, 215), [k1x, k1y] = polar(ix, iy, 12, 35);
+  p.push(circle(ix, iy, 22, "f s"), circle(ix, iy, 14, "s1"), path(`M${r2(k0x)} ${r2(k0y)}L${r2(k1x)} ${r2(k1y)}`, "s3"));
+  [[-72, "OFF"], [-36, "R"], [0, "L"], [36, "BOTH"], [74, "START"]].forEach(([d, s]) => p.push(T(...polar(ix, iy, 30, d as number), s as string, 5.5)));
   p.push(rect(392, 996, 22, 42, "f s", 4), rect(416, 996, 22, 42, "f s", 4), line(396, 1009, 410, 1009, "s1"), line(420, 1009, 434, 1009, "s1"));
   p.push(T(403, 1050, "BAT", 6), T(427, 1050, "ALT", 6), T(415, 986, "MASTER", 6));
   p.push(switches(470, 998, 7, 34, 26));
   ["AVN", "BCN", "LAND", "TAXI", "NAV", "STROBE", "PITOT"].forEach((s, i) => p.push(T(470 + i * 34, 1038, s, 6)));
   // circuit breakers, far left
-  p.push(T(218, 990, "CIRCUIT BREAKERS", 6));
-  for (let r = 0; r < 2; r++) for (let i = 0; i < 5; i++) p.push(circle(166 + i * 26, 1010 + r * 28, 6, "f s1"));
+  p.push(T(208, 990, "CIRCUIT BREAKERS", 6));
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 5; i++) p.push(circle(156 + i * 26, 1010 + r * 28, 6, "f s1"));
   p.push(screw(296, 660, 3.2, rnd), screw(296, 952, 3.2, rnd));
   return p.join("");
 }
@@ -498,15 +607,19 @@ function engineControls() {
   return p.join("");
 }
 
+/** Jump-light lamp: bezel, lens and Fresnel rings (no slot or cross, so it can't read as a screw). */
+function lamp(x: number, y: number, r: number) {
+  return circle(x, y, r, "f s") + circle(x, y, r * 0.66, "s1") + circle(x, y, r * 0.36, "s1") + path(arc(x, y, r * 0.51, 292, 338), "s1");
+}
+
 /** Jump-light box sitting on the glareshield above the stack. */
 function jumpBox(rnd: () => number) {
-  const p: string[] = [path(P([[1386, 506], [1368, 503], [1368, 572], [1386, 578]], true), "f s"), rect(1386, 506, 154, 72, "f s", 6)];
-  p.push(T(1398, 518, "JUMP LIGHT", 6.5, "start"));
-  for (const [x, s] of [[1420, "DOOR"], [1468, "GRN/RED"]] as [number, string][]) {
-    p.push(circle(x, 543, 12, "f s"), circle(x, 543, 7.5, "s1"), path(`M${x - 4} 543h8M${x} 539v8`, "s1"), T(x, 566, s, 6));
-  }
-  p.push(path("M1503 556V526H1525V556", "s1"), rect(1508, 530, 12, 22, "s1", 3), line(1514, 541, 1519, 531, "s"), T(1514, 566, "ARM", 6));
-  p.push(screw(1392, 512, 2.2, rnd), screw(1534, 512, 2.2, rnd), screw(1392, 572, 2.2, rnd), screw(1534, 572, 2.2, rnd));
+  const p: string[] = [path(P([[1386, 504], [1368, 501], [1368, 576], [1386, 582]], true), "f s"), rect(1386, 504, 156, 78, "f s", 6)];
+  p.push(rect(1392, 510, 144, 66, "s1", 4));
+  p.push(T(1401, 521, "JUMP LIGHT", 9, "start", "tm"));
+  for (const [x, s] of [[1421, "DOOR"], [1471, "GRN/RED"]] as [number, string][]) p.push(lamp(x, 545, 12.5), T(x, 567, s, 8, "middle", "tm"));
+  p.push(path("M1505 557V529H1529V557", "s1"), rect(1511, 532, 12, 22, "s1", 3), line(1517, 543, 1522, 533, "s"), T(1517, 567, "ARM", 8, "middle", "tm"));
+  p.push(screw(1529, 517, 2.2, rnd));
   return p.join("");
 }
 
@@ -535,6 +648,20 @@ const GS = (x: number) => 552 + 46 * ((x - 1150) / 850) ** 2;
 /** Windshield top edge (sags toward the middle: the corners are closer to the eye). */
 const TE = (x: number) => 62 + 24 * (1 - ((x - 1000) / 830) ** 2);
 const LIP = (x: number) => GS(x) + 34 - (6 * (x - 300)) / 1400;
+
+/** Whiskey compass hanging from the windshield bow: heading 360, so N under the lubber line. */
+function compass() {
+  const o: string[] = [path(P([[1288, 72], [1312, 72], [1308, 96], [1292, 96]], true), "f s"), rect(1254, 94, 92, 46, "f s", 10), rect(1266, 104, 68, 24, "scr s1", 4)];
+  let ct = "";
+  for (let d = -40; d <= 40; d += 5) {
+    const x = 1300 + d * 0.8;
+    ct += `M${r2(x)} ${d % 30 === 0 ? 120 : d % 10 === 0 ? 123 : 125}V128`;
+  }
+  // the lubber line stays below the numerals so the N under it reads cleanly
+  o.push(path(ct, "s1"), T(1276, 112, "33", 8.5, "middle", "tm"), T(1300, 112, "N", 9.5, "middle", "tm"), T(1324, 112, "3", 8.5, "middle", "tm"), line(1300, 118, 1300, 131, "s"), path("M1296 104h8l-4 5z", "f s1"));
+  o.push(rect(1352, 98, 36, 38, "f s1", 3), path("M1357 108h26M1357 116h26M1357 124h20", "s1"));
+  return o.join("");
+}
 
 function front() {
   const rnd = rng(182);
@@ -576,12 +703,7 @@ function front() {
   o.push(line(184, 58, 210, 58, "s"), circle(184, 58, 5, "f s"), rect(206, 46, 400, 52, "f s", 12), rect(218, 56, 376, 32, "s1", 8), circle(590, 72, 4, "s1"));
   o.push(line(1700, 60, 1730, 60, "s"), circle(1730, 60, 5, "f s"), rect(1404, 50, 300, 48, "f s", 12), rect(1416, 59, 276, 30, "s1", 8), circle(1420, 74, 4, "s1"));
   o.push(circle(388, 124, 19, "f s"), path(ticks(388, 124, 12, 17, -120, 120, 8), "s1"), line(388, 124, ...polar(388, 124, 14, 40), "s"), T(388, 132, "°C", 5.5));
-  // magnetic compass hanging from the windshield bow
-  o.push(path(P([[1288, 72], [1312, 72], [1308, 96], [1292, 96]], true), "f s"), rect(1254, 94, 92, 46, "f s", 10), rect(1266, 104, 68, 24, "scr s1", 4));
-  let ct = "";
-  for (let x = 1270; x <= 1330; x += 5) ct += `M${x} ${(x - 1270) % 15 ? 125 : 122}V128`;
-  o.push(path(ct, "s1"), T(1300, 113, "24  W  30", 8.5, "middle", "tm"), line(1300, 104, 1300, 128, "s"));
-  o.push(rect(1352, 98, 36, 38, "f s1", 3), path("M1357 108h26M1357 116h26M1357 124h20", "s1"));
+  o.push(compass());
 
   // door trim either side
   o.push(line(222, 622, 0, 718, "s1"), path(rounded([[0, 846], [150, 790], [164, 808], [0, 878]], 10), "f s"));
@@ -599,7 +721,7 @@ function front() {
   o.push(path(stitch, "s1"));
 
   // sub-panels
-  o.push(rect(508, 628, 680, 340, "s1", 18), rect(292, 654, 210, 306, "s1", 12), rect(292, 976, 412, 88, "s1", 10));
+  o.push(rect(508, 628, 680, 340, "s1", 18), rect(292, 654, 210, 306, "s1", 12), rect(278, 976, 426, 88, "s1", 10));
   o.push(rect(1198, 616, 344, 376, "s1", 8), rect(1556, 624, 196, 344, "s1", 12));
   for (const [x, y] of [[520, 640], [1176, 640], [1210, 628], [1530, 628], [1568, 636], [1740, 636]] as Pt[]) o.push(screw(x, y, 3.2, rnd));
 
@@ -609,7 +731,7 @@ function front() {
   o.push(turnCoord(764, 879, 66), dg(932, 879, 66), vsi(1100, 879, 66));
 
   // stack
-  o.push(rect(1208, 622, 324, 24, "s1", 4), T(1222, 634, "ALT 13,500", 12, "start", "tm"), T(1520, 634, "JUMP RUN 270°", 7.5, "end"));
+  o.push(rect(1208, 622, 324, 24, "s1", 4), T(1222, 634, "ALT 13,500", 12, "start", "tm"), T(1520, 634, "JUMP RUN 360°", 7.5, "end"));
   o.push(audioPanel(1205, 652, 330, 42), gps(1205, 702, 330, 160), navcom(1205, 870, 330, 58), xpdr(1205, 936, 330, 50));
   o.push(rightPanel(), engineControls());
 
@@ -623,25 +745,51 @@ function front() {
 
 /* ───────────────────────────── side view: the jump door ───────────────────────────── */
 
+/** Skydiver's altimeter on the rear sidewall: 0–15 ×1,000 ft (24° per 1,000), hatched 0–3 pull zone, reads 13,500. */
+function jumpAltimeter(cx: number, cy: number, r: number) {
+  const A = (kft: number) => kft * 24;
+  const p: string[] = [mount(cx, cy, r), circle(cx, cy, r + 7, "f s"), circle(cx, cy, r, "face s1")];
+  // pull zone: hatched band 0–3,000 ft, the hard deck (0–2,000) hatched twice as dense
+  let hatch = "";
+  for (let d = 1.5; d < A(3); d += d < A(2) ? 3 : 6) {
+    const [x0, y0] = polar(cx, cy, r - 13, d), [x1, y1] = polar(cx, cy, r - 2, d + 4.5);
+    hatch += `M${r2(x0)} ${r2(y0)}L${r2(x1)} ${r2(y1)}`;
+  }
+  p.push(path(arc(cx, cy, r - 13, 0, A(3)), "s1"), line(...polar(cx, cy, r - 13, A(3)), ...polar(cx, cy, r - 2, A(3)), "s1"), path(hatch, "s1"));
+  p.push(path(ticks(cx, cy, r - 5, r - 2, A(0.5), A(14.5), 14), "s1"), path(ticks(cx, cy, r - 9, r - 2, A(1), A(14), 13), "s"), line(...polar(cx, cy, r - 14, 0), ...polar(cx, cy, r - 2, 0), "s3"));
+  for (let k = 0; k <= 14; k++) {
+    const [x, y] = polar(cx, cy, r - 22, A(k));
+    p.push(T(x, y, String(k), k > 9 ? 8.5 : 9.5, "middle", "tm"));
+  }
+  p.push(T(cx, cy + r * 0.4, "×1000 FT", 6));
+  // big skydiving pointer, fixed at 13,500 (24° × 13.5 = 324°)
+  const L = r - 9;
+  p.push(g({ transform: `rotate(${A(13.5)} ${cx} ${cy})` }, path(`M${cx - 4} ${cy + 9}L${cx - 2.6} ${cy - L * 0.72}L${cx} ${cy - L}L${cx + 2.6} ${cy - L * 0.72}L${cx + 4} ${cy + 9}Z`, "f s")));
+  p.push(circle(cx, cy, 5.5, "f s"), circle(cx, cy, 2, "s1"));
+  return g({}, ...p);
+}
+
 function side() {
   const rnd = rng(1820);
   const o: string[] = [];
 
-  // outside, seen through the opening: wing underside, strut, step (kept light so the view stays open)
+  // OUTSIDE, seen through the opening: wing underside, lift strut and step (solid, so the world hides
+  // behind them), then the roll-up door over it all. One static group clipped to the opening.
+  const out: string[] = [];
   const LE = (y: number) => 500 + (360 * (y + 20)) / 320, TEw = (y: number) => 1900 - (720 * (y + 20)) / 320, HG = (y: number) => 1592 - (482 * (y + 20)) / 320;
-  o.push(path(P([[500, -20], [1900, -20], [1180, 300]]) + "Q1020 316 860 300Z", "f s", { "fill-opacity": 0.6 }));
-  o.push(line(1592, -20, 1110, 300, "s1"), line(HG(150), 150, TEw(150), 150, "s1"));
-  o.push(path("M860 300Q1020 332 1180 300", "s1"), path("M1168 296l16 4l-16 7z", "s1"), line(LE(40) + 10, 40, LE(296) + 6, 296, "s1 dim"));
-  o.push(line(920, -20, 956, 300, "s1 dim"), line(1340, -20, 1052, 300, "s1 dim"));
-  for (const y of [70, 130, 210]) o.push(line(LE(y), y, HG(y), y, "s1 dim"));
+  out.push(path(P([[LE(0), 0], [TEw(0), 0], [1180, 300]]) + "Q1020 316 860 300Z", "f s"));
+  out.push(line(HG(0), 0, 1110, 300, "s1"), line(HG(150), 150, TEw(150), 150, "s1"));
+  out.push(path("M860 300Q1020 332 1180 300Q1020 316 860 300Z", "f s1"), line(LE(40) + 10, 40, LE(296) + 6, 296, "s1 dim")); // tip cap: solid too
+  out.push(line(922.25, 0, 956, 300, "s1 dim"), line(1322, 0, 1052, 300, "s1 dim"));
+  for (const y of [70, 130, 210]) out.push(line(LE(y), y, HG(y), y, "s1 dim"));
   const W: Pt = [1050, 270], N: Pt = [1560, 600];
   const len = Math.hypot(N[0] - W[0], N[1] - W[1]), nx = -(N[1] - W[1]) / len, ny = (N[0] - W[0]) / len;
-  o.push(path(P([[W[0] + nx * 7, W[1] + ny * 7], [N[0] + nx * 22, N[1] + ny * 22], [N[0] - nx * 22, N[1] - ny * 22], [W[0] - nx * 7, W[1] - ny * 7]], true), "f s", { "fill-opacity": 0.92 }));
-  o.push(line(W[0], W[1], N[0], N[1], "s1 dim"), rect(1034, 258, 32, 16, "f s", 4));
-  o.push(path(P([[1110, 676], [1250, 676], [1236, 654], [1124, 654]], true), "f s"), rect(1110, 676, 140, 7, "f s", 2));
-  o.push(path("M1126 660H1234M1120 666H1240M1115 671H1245", "s1"), path("M1172 683L1166 700M1188 683L1194 700", "s"));
+  out.push(path(P([[W[0] + nx * 7, W[1] + ny * 7], [N[0] + nx * 22, N[1] + ny * 22], [N[0] - nx * 22, N[1] - ny * 22], [W[0] - nx * 7, W[1] - ny * 7]], true), "f s"));
+  out.push(line(W[0], W[1], N[0], N[1], "s1 dim"), rect(1034, 258, 32, 16, "f s", 4));
+  out.push(path(P([[1110, 676], [1250, 676], [1236, 654], [1124, 654]], true), "f s"), rect(1110, 676, 140, 7, "f s", 2));
+  out.push(path("M1126 660H1234M1120 666H1240M1115 671H1245", "s1"), path("M1172 683L1166 700M1188 683L1194 700", "s"));
 
-  // the roll-up door: Plexiglas slats in side tracks. Drawn under the frame, so sliding it up hides it.
+  // the roll-up door: Plexiglas slats in side tracks
   const door: string[] = [rect(446, 150, 1058, 562, "f s", 6, { "fill-opacity": 0.9 })];
   for (let k = 1; k <= 11; k++) {
     const y = 150 + k * 43.17;
@@ -650,7 +798,9 @@ function side() {
   door.push(line(560, 400, 690, 250, "s1 dim"), line(586, 410, 716, 260, "s1 dim"), line(1296, 604, 1396, 488, "s1 dim"), line(1318, 610, 1418, 494, "s1 dim"));
   door.push(T(960, 646, "OPEN ON GREEN · CLOSED BELOW 1,000 FT", 9));
   door.push(rect(446, 668, 1058, 44, "f s", 6), path("M900 682V697H1020V682", "s3"), circle(476, 690, 5, "f s"), circle(1474, 690, 5, "f s"));
-  o.push(g({ "data-part": "door" }, ...door));
+
+  o.push(el("clipPath", { id: "c182-door" }, rect(446, 150, 1058, 562, "")));
+  o.push(g({ "clip-path": "url(#c182-door)" }, ...out, g({ "data-part": "door" }, ...door)));
 
   // cabin frame with the door opening, the rear side window and a sliver of windshield cut out
   const opening = rounded([[470, 160, 44], [1480, 160, 44], [1480, 700, 16], [470, 700, 16]], 30);
@@ -669,24 +819,28 @@ function side() {
   o.push(line(760, 140, 663, 0, "s1 dim"), line(960, 140, 960, 0, "s1 dim"), line(1160, 140, 1257, 0, "s1 dim"));
   o.push(line(330, 56, 1610, 56, "s1"), line(318, 70, 1622, 70, "s1"));
   o.push(el("ellipse", { cx: 960, cy: 30, rx: 46, ry: 13, class: "f s" }), el("ellipse", { cx: 960, cy: 30, rx: 30, ry: 7, class: "s1" }));
-  o.push(path("M672 116V146H690V116", "f s"), path("M1250 116V146H1268V116", "f s"), rect(640, 103, 660, 15, "f s", 7.5));
-  o.push(line(652, 107, 1288, 107, "s1 dim"), path("M930 104v13M960 104v13M990 104v13", "s1"), circle(681, 140, 2.5, "s1"), circle(1259, 140, 2.5, "s1"));
+  o.push(path("M772 116V146H790V116", "f s"), path("M1250 116V146H1268V116", "f s"), rect(740, 103, 560, 15, "f s", 7.5));
+  o.push(line(752, 107, 1288, 107, "s1 dim"), path("M1005 104v13M1035 104v13", "s1"), circle(781, 140, 2.5, "s1"), circle(1259, 140, 2.5, "s1"));
 
-  // forward door post: jumpers' light, placard, screws; panel end and glareshield beyond
-  o.push(T(360, 180, "JUMP LIGHT", 6.5), rect(300, 190, 120, 46, "f s", 6));
-  for (const [x, s] of [[334, "RED"], [386, "GREEN"]] as [number, string][]) o.push(circle(x, 213, 11, "f s"), circle(x, 213, 6, "s1"), T(x, 250, s, 7, "middle", "tm"));
-  o.push(rect(292, 286, 128, 44, "s1", 4), T(356, 300, "DOOR CLOSED", 7.5, "middle", "tm"), T(356, 316, "BELOW 1,000 FT", 7.5));
+  // jumpers' light above the forward corner of the door, where everyone on the floor can see it
+  o.push(rect(468, 76, 236, 64, "f s", 7), rect(475, 83, 222, 50, "s1", 4));
+  for (const [x, s] of [[512, "RED"], [578, "GREEN"]] as [number, string][]) o.push(lamp(x, 102, 16), T(x, 126, s, 8, "middle", "tm"));
+  o.push(T(650, 101, "JUMP", 9, "middle", "tm"), T(650, 114, "LIGHT", 9, "middle", "tm"));
+  o.push(screw(482, 90, 2.2, rnd), screw(690, 90, 2.2, rnd), screw(482, 126, 2.2, rnd), screw(690, 126, 2.2, rnd));
+
+  // forward door post: placard (wholly left of the phone crop), rivets; panel end and glareshield beyond
+  o.push(rect(262, 286, 92, 44, "s1", 4), T(308, 300, "DOOR CLOSED", 7.5, "middle", "tm"), T(308, 316, "BELOW 1,000 FT", 7.5));
   o.push(rivets(414, 370, 414, 670, 7, 2.4));
   o.push(path(P([[0, 488], [206, 452], [238, 486], [0, 530]], true), "f s"), path(P([[0, 530], [238, 486], [240, 500], [0, 546]], true), "f s"));
   o.push(path(P([[0, 546], [240, 500], [240, 742], [0, 860]], true), "f s"), path(P([[56, 604], [204, 578], [204, 652], [56, 702]], true), "s1"));
   o.push(path(P([[166, 594], [192, 589], [192, 598], [166, 603]], true), "f s"), el("ellipse", { cx: 130, cy: 556, rx: 9, ry: 15, class: "f s" }), el("ellipse", { cx: 130, cy: 556, rx: 4.5, ry: 8, class: "s1" }));
   o.push(path("M60 884l150 -56M60 898l150 -56M60 912l150 -56M60 926l150 -56", "s1"));
 
-  // aft door post: grab handle, placard; jumpers' altimeter on the rear sidewall
+  // aft door post: grab handle; placard and the jumpers' altimeter on the rear sidewall (right of the phone crop)
   o.push(rect(1532, 292, 32, 14, "f s", 4), rect(1532, 530, 32, 14, "f s", 4), rect(1540, 300, 16, 236, "f s", 8));
   o.push(screw(1548, 299, 2.6, rnd), screw(1548, 537, 2.6, rnd));
-  o.push(rect(1516, 578, 84, 40, "s1", 4), T(1558, 591, "SEAT BELTS ON", 6.5, "middle", "tm"), T(1558, 605, "BELOW 1,000 FT", 6.5));
-  o.push(dial({ cx: 1742, cy: 640, r: 56, from: 0, to: 352.8, ticks: 49, major: 5, labels: Array.from({ length: 10 }, (_, i) => [i * 36, String(i)] as [number, string]) }, [T(1742, 625, "ALT", 6.5)], "alt", 180));
+  o.push(rect(1574, 584, 86, 40, "s1", 4), T(1617, 597, "SEAT BELTS ON", 6.5, "middle", "tm"), T(1617, 611, "BELOW 1,000 FT", 6.5));
+  o.push(jumpAltimeter(1754, 628, 54));
 
   // floor: sill, seams, empty right-seat rails, jumpers' floor belts
   o.push(line(0, 706, 452, 706, "s1"), line(1498, 706, 1920, 706, "s1"), rect(452, 700, 1046, 18, "f s", 3), rivets(482, 709, 1468, 709, 15, 2.2));
