@@ -189,10 +189,10 @@ export function cockpitAt(p: number): { id: CockpitId; t: Transformation | null;
   return { id, t: null, k: 1 };
 }
 
-export const AIRCRAFT: Record<CockpitId, { name: string; tail: string; piston: boolean }> = {
+export const AIRCRAFT: Record<CockpitId, { name: string; short?: string; tail: string; piston: boolean }> = {
   c172: { name: "Cessna 172 Skyhawk", tail: "N172LZ", piston: true },
   c182: { name: "Cessna 182 Skylane", tail: "N182LZ", piston: true },
-  c421: { name: "Cessna 421 Golden Eagle", tail: "N421LZ", piston: true },
+  c421: { name: "Cessna 421 Golden Eagle", short: "Cessna 421", tail: "N421LZ", piston: true },
   be40: { name: "Beechjet 400A", tail: "N400LZ", piston: false },
   crj: { name: "Challenger 850", tail: "N850LZ", piston: false },
 };

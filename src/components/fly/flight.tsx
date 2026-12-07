@@ -23,9 +23,11 @@ export function Flight() {
     let stop: (() => void) | undefined;
     let cancelled = false;
     document.documentElement.classList.add("fly-doc");
-    import("./engine").then(({ startFlight }) => {
-      if (!cancelled && ref.current) stop = startFlight(ref.current);
-    });
+    import("./engine")
+      .then(({ startFlight }) => {
+        if (!cancelled && ref.current) stop = startFlight(ref.current);
+      })
+      .catch(() => ref.current?.classList.add("fly-failed"));
     return () => {
       cancelled = true;
       stop?.();
@@ -165,7 +167,11 @@ export function Flight() {
               <span className="end-arrow" aria-hidden="true">
                 ↓
               </span>
-              <span className="end-cap">Click to see London&apos;s personal bio</span>
+              <span className="end-cap">
+                <span className="by-mouse">Click</span>
+                <span className="by-touch">Tap</span>
+                {" "}to see London&apos;s personal bio
+              </span>
             </Link>
           </Pop>
         </div>
@@ -219,6 +225,10 @@ export function Flight() {
           <span className="node" />
           Preflight
         </div>
+        {/* shown only if the engine never starts (failed download, very old browser): no JS needed */}
+        <p className="fly-stall">
+          The flight didn&apos;t load. <a href="/fly">Try again</a> · <Link href="/">londonzade.com</Link>
+        </p>
       </div>
     </div>
   );

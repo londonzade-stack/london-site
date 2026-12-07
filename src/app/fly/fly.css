@@ -1,7 +1,7 @@
 /* londonzade.com/fly — scroll-driven flight. Everything is scoped under .fly */
 html.fly-doc,
 html.fly-doc body {
-  background: #0d0e0f;
+  background: #060708; /* the footer's bottom tone: what shows under a floating mobile toolbar */
 }
 
 .fly {
@@ -35,14 +35,22 @@ html.fly-doc body {
   .fly-track { height: 2600vh; }
   .fly-stage { position: fixed; inset: 0; height: 100vh; height: 100dvh; overflow: hidden; }
   .fly-stage > * { position: absolute; inset: 0; }
-  .fly-world { display: block; width: 100%; height: 100%; }
+  /* the scene is laid out for the large viewport and pinned to the top (--scene-h, set by the engine):
+     a mobile toolbar only covers its bottom edge; the HUD and footer track the visible screen */
+  .fly-world,
+  .fly-jet,
+  .fly-trail,
+  .fly-cockpits,
+  .fly-sparks,
+  .fly-leader { bottom: auto; height: var(--scene-h, 100%); }
+  .fly-world { display: block; width: 100%; }
 
   .fly-mist { opacity: 0; background: radial-gradient(ellipse 80% 70% at 50% 42%, #f6f7f6 0%, #dfe1e1 55%, #c7cacb 100%); }
   .fly-flash { opacity: 0; background: #fff; }
   .fly-black { opacity: 0; background: #000; }
   .fly-jet { opacity: 0; pointer-events: none; }
-  .fly-trail { width: 100%; height: 100%; pointer-events: none; }
-  .fly-sparks { width: 100%; height: 100%; pointer-events: none; }
+  .fly-trail { width: 100%; pointer-events: none; }
+  .fly-sparks { width: 100%; pointer-events: none; }
 
   /* cockpits */
   .fly-cockpits { pointer-events: none; }
@@ -52,10 +60,11 @@ html.fly-doc body {
   .ck-unclip { position: absolute; inset: 0; will-change: transform; }
   .ck-pan { position: absolute; inset: 0; will-change: transform; }
   /* each view clips sideways to its own box, so a parked side view never paints over the windshield */
-  .ck-view { position: absolute; left: 50%; bottom: 0; width: 100vw; height: 100vh; height: 100dvh; transform: translateX(-50%); overflow-x: clip; }
+  /* --fx: portrait screens centre each view on the seat London flies from (set by the engine) */
+  .ck-view { position: absolute; left: 50%; bottom: 0; width: 100vw; height: 100%; transform: translateX(calc(-50% + var(--fx, 0px))); overflow-x: clip; }
   .ck-view svg { width: 100%; height: 100%; }
-  .ck-side.ck-left { transform: translateX(-150%); }
-  .ck-side.ck-right { transform: translateX(50%); }
+  .ck-side.ck-left { transform: translateX(calc(-150% + var(--fx, 0px))); }
+  .ck-side.ck-right { transform: translateX(calc(50% + var(--fx, 0px))); }
 
   /* transformation beam + title */
   .fly-beam { right: auto; width: 0; opacity: 0; pointer-events: none; will-change: transform, opacity; }
@@ -105,7 +114,7 @@ html.fly-doc body {
   .fly-xf.on-light span { color: rgba(13, 14, 15, 0.7); }
 
   /* leader line from a world point to its card */
-  .fly-leader { width: 100%; height: 100%; overflow: visible; pointer-events: none; opacity: 0; transition: opacity 0.35s; }
+  .fly-leader { width: 100%; overflow: visible; pointer-events: none; opacity: 0; transition: opacity 0.35s; }
   .fly-leader.on { opacity: 1; }
   .fly-leader line { stroke: rgba(243, 244, 242, 0.85); stroke-width: 1.25; stroke-dasharray: 5 4; }
   .fly-leader rect { fill: none; stroke: rgba(243, 244, 242, 0.5); stroke-width: 1; }
@@ -154,14 +163,20 @@ html.fly-doc body {
   .pop-m span { padding: 3px 10px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; font-size: 12.5px; color: rgba(243, 244, 242, 0.85); }
   .pop p:not(.pop-k) { margin: 14px 0 0; font-size: 15px; line-height: 1.55; color: rgba(243, 244, 242, 0.78); }
   .pop-go { display: inline-block; margin-top: 16px; padding-bottom: 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.3); font-size: 14px; transition: border-color 0.2s; }
-  .pop-go:hover { border-color: #fff; }
+  @media (hover: hover) {
+    .pop-go:hover { border-color: #fff; }
+  }
 
   /* intro: big type straight over the windshield, no card */
   .pop[data-pop="intro"] { top: 21%; translate: none; }
   .pop[data-pop="intro"] .pop-card { width: min(760px, calc(100vw - 40px)); padding: 0; border: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .pop[data-pop="intro"] .pop-card::before,
   .pop[data-pop="intro"] .pop-card::after { display: none; }
-  .pop[data-pop="intro"] h1 { font-size: clamp(30px, max(min(6.4vw, 10.5vh), min(44px, 10.5vh)), 104px); text-shadow: 0 2px 40px rgba(0, 0, 0, 0.6); }
+  .pop[data-pop="intro"] h1 {
+    font-size: min(clamp(30px, max(min(6.4vw, 10.5vh), min(44px, 10.5vh)), 104px), calc(min(760px, 100vw - 40px) / 8.4));
+    text-shadow: 0 2px 40px rgba(0, 0, 0, 0.6);
+  }
+  .pop[data-pop="intro"] h1 .soft { display: inline-block; }
   .pop[data-pop="intro"] p:not(.pop-k) { font-size: 17px; color: rgba(243, 244, 242, 0.82); }
 
   /* chips */
@@ -187,7 +202,14 @@ html.fly-doc body {
     animation: fly-bob 1.8s ease-in-out infinite;
   }
   .end-cap { font-size: 15px; color: rgba(243, 244, 242, 0.75); }
-  .end-link:hover .end-arrow { background: #fff; color: #0d0e0f; }
+  .by-touch { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    .by-mouse { display: none; }
+    .by-touch { display: inline; }
+  }
+  @media (hover: hover) {
+    .end-link:hover .end-arrow { background: #fff; color: #0d0e0f; }
+  }
 
   /* HUD */
   .fly-hud {
@@ -235,8 +257,17 @@ html.fly-doc body {
     cursor: pointer;
     transition: border-color 0.2s, background 0.2s;
   }
-  .fly-ctl button:hover,
-  .fly-ctl a:hover { border-color: rgba(255, 255, 255, 0.45); }
+  @media (hover: hover) {
+    .fly-ctl button:hover,
+    .fly-ctl a:hover { border-color: rgba(255, 255, 255, 0.45); }
+  }
+  /* bigger touch targets without changing the look */
+  .fly-ctl button,
+  .fly-brand,
+  .pop-go { position: relative; }
+  .fly-ctl button::after,
+  .fly-brand::after,
+  .pop-go::after { content: ""; position: absolute; inset: -10px -8px; }
   .fly-ctl button[aria-pressed="true"] { background: #fff; color: #0d0e0f; border-color: #fff; }
   .fly-ctl button span { font-size: 9px; }
 
@@ -275,10 +306,37 @@ html.fly-doc body {
   &[data-ready="1"] .fly-loading { opacity: 0; }
   &.fly-nogl .fly-loading { opacity: 0; }
 
+  /* the engine never started (failed download, very old browser): say so after a while instead of a dead page */
+  .fly-stall {
+    inset: auto clamp(16px, 3vw, 34px) 120px;
+    z-index: 31;
+    margin: 0;
+    font-size: 14px;
+    text-align: center;
+    color: var(--muted);
+    opacity: 0;
+    visibility: hidden;
+    animation: fly-stall-in 0.4s 12s forwards;
+  }
+  .fly-stall a { color: var(--fg); border-bottom: 1px solid rgba(255, 255, 255, 0.3); }
+  &.fly-failed .fly-stall { animation-delay: 0s; }
+  &.fly-live:not(.fly-failed) .fly-stall { display: none; }
+  &.fly-failed .fly-loading { opacity: 0; }
+
   /* phones */
-  /* portrait: the art is drawn wider than the screen (centre of the panel), keep in sync with PORTRAIT_ART in engine.ts */
-  &.portrait .ck-view { width: 185vw; height: calc(185vw * 0.5625); }
+  /* portrait: the art is drawn wider than the screen; the engine sets --ck-w (see PORTRAIT_FILL in engine.ts) */
+  &.portrait .ck-view { width: var(--ck-w, 185vw); height: calc(var(--ck-w, 185vw) * 0.5625); }
+  /* the art stops short of the top of a tall screen: fade its upper edge into the sky instead of a hard line */
+  &.portrait .ck-view svg {
+    -webkit-mask-image: linear-gradient(transparent 10%, rgba(0, 0, 0, 0.25) 18%, #000 30%);
+    mask-image: linear-gradient(transparent 10%, rgba(0, 0, 0, 0.25) 18%, #000 30%);
+  }
   &.portrait .pop[data-pop="intro"] { top: 76px; } /* tall screens: the sky above the cockpit, not its ceiling */
+  @media (min-width: 761px) {
+    &.portrait .pop[data-place="left"],
+    &.portrait .pop[data-place="right"] { top: 96px; translate: none; }
+    &.portrait .pop[data-place="center"] { top: 96px; translate: -50% 0; }
+  }
   @media (max-width: 860px) {
     .fly-rail span:not(.on) { display: none; }
     .fly-rail span { font-size: 12px; }
@@ -292,24 +350,58 @@ html.fly-doc body {
     .pop[data-pop="intro"] { top: 92px; bottom: auto; }
     .pop[data-pop="end"] { top: 50%; bottom: auto; translate: 0 -50%; }
     .pop-card { width: auto; }
-    .pop-chip .pop-card { justify-content: center; white-space: normal; }
-    .fly-foot { grid-template-columns: 1fr auto; padding-top: 34px; background: linear-gradient(rgba(5, 6, 7, 0), rgba(5, 6, 7, 0.9) 48%); }
+    .pop-chip .pop-card { width: fit-content; max-width: 100%; margin-inline: auto; gap: 8px; padding: 9px 14px; font-size: 12.5px; overflow: hidden; }
+    .fly-foot { grid-template-columns: minmax(0, 1fr) auto; padding-top: 34px; background: linear-gradient(rgba(5, 6, 7, 0), rgba(5, 6, 7, 0.9) 48%); }
+    .fly-ac { min-width: 0; }
+    .fly-ac span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .fly-hint { display: none; }
     .fly-data { gap: 14px; }
-    .fly-xf { top: 15%; }
+    .fly-xf { top: max(15%, 124px); }
+    .fly-xf b { font-size: clamp(38px, calc((100vw - 40px) / 6.8), 54px); white-space: nowrap; }
+  }
+  /* where cards sit at the top they'd land on a transformation title that's still fading: let the card win */
+  @media (max-width: 760px), (max-height: 520px) and (min-aspect-ratio: 4/3) {
+    .fly-xf { transition: opacity 0.25s ease; }
+    &:has(.pop.on:is([data-pop="wheelsup"], [data-pop="slate"])) .fly-xf { opacity: 0 !important; }
+  }
+  /* small tablets in portrait (iPad mini): phone layout, but cards keep a readable width */
+  @media (min-width: 600px) and (max-width: 760px) and (min-height: 521px) {
+    .pop-card { width: min(460px, 100%); }
+    .pop[data-place="right"] .pop-card { margin-left: auto; }
+    .pop[data-place="top"] .pop-card,
+    .pop[data-place="center"] .pop-card { margin-inline: auto; }
+    .pop-chip .pop-card { width: fit-content; }
+  }
+  /* short phones (iPhone SE, any phone with its toolbars showing): lighter cards so the scene below still reads */
+  @media (max-width: 760px) and (max-height: 700px) {
+    .pop-card { padding: 18px 20px; }
+    .pop h2 { margin-top: 9px; font-size: 26px; }
+    .pop-m { margin-top: 10px; }
+    .pop p:not(.pop-k) { margin-top: 10px; font-size: 14px; line-height: 1.45; }
+    .pop-go { margin-top: 12px; }
   }
 
   /* phones on their side: short and wide — compact HUD and cards, everything hugs the top */
   @media (max-height: 520px) and (min-aspect-ratio: 4/3) {
-    .fly-hud { padding-top: 10px; padding-bottom: 14px; }
+    /* the cockpit's compass and posts sit right under the bar here: chapter next to the brand, darker backing */
+    .fly-hud { justify-content: flex-start; padding-top: 10px; padding-bottom: 14px; background: linear-gradient(rgba(5, 6, 7, 0.92), rgba(5, 6, 7, 0.78) 62%, rgba(5, 6, 7, 0)); }
+    &.misty .fly-hud { background: linear-gradient(rgba(246, 247, 246, 0.94), rgba(246, 247, 246, 0.8) 62%, rgba(246, 247, 246, 0)); }
+    .fly-ctl { margin-left: auto; }
+    .fly-rail span:not(.on) { display: none; }
+    .fly-hint { visibility: hidden; } /* the intro already says "Scroll to taxi"; keeps the footer grid intact */
     .fly-ctl button,
     .fly-ctl a { height: 30px; padding: 0 12px; }
     .fly-foot { padding-top: 22px; padding-bottom: 10px; background: linear-gradient(rgba(5, 6, 7, 0), rgba(5, 6, 7, 0.88) 50%); }
     .fly-loading { bottom: 56px; }
     .pop[data-place="left"],
     .pop[data-place="right"] { top: 56px; translate: none; }
-    .pop[data-place="center"] { top: 56px; translate: -50% 0; }
-    .pop[data-place="top"] { top: 56px; }
+    .pop[data-place="left"] { right: auto; }
+    .pop[data-place="right"] { left: auto; }
+    .pop[data-place="center"],
+    .pop[data-place="top"],
+    .pop[data-pop="end"] { left: 50%; right: auto; }
+    .pop[data-place="center"],
+    .pop[data-place="top"] { top: 56px; translate: -50% 0; }
     .pop-card { width: min(390px, calc(100vw - 32px)); padding: 16px 18px; border-radius: 14px; }
     .pop h2 { margin-top: 8px; font-size: 26px; }
     .pop-m { margin-top: 10px; }
@@ -318,6 +410,10 @@ html.fly-doc body {
     .pop-go { margin-top: 10px; }
     .pop[data-pop="intro"] { top: 60px; }
     .pop[data-pop="intro"] p:not(.pop-k) { font-size: 14px; }
+    /* the windshield posts cross the intro here: a dark halo knocks the lines out behind the type */
+    .pop[data-pop="intro"] .pop-k,
+    .pop[data-pop="intro"] p:not(.pop-k) { text-shadow: 0 0 6px rgba(5, 6, 7, 0.95), 0 0 14px rgba(5, 6, 7, 0.9), 0 0 26px rgba(5, 6, 7, 0.7); }
+    .pop[data-pop="intro"] h1 { text-shadow: 0 0 10px rgba(5, 6, 7, 0.9), 0 0 28px rgba(5, 6, 7, 0.75), 0 2px 40px rgba(0, 0, 0, 0.6); }
     .pop[data-pop="end"] { top: 50%; translate: -50% -50%; }
     .end-link { gap: 12px; }
     .end-url { font-size: clamp(36px, 13vh, 80px); }
@@ -332,6 +428,9 @@ html.fly-doc body {
   }
 }
 
+@keyframes fly-stall-in {
+  to { opacity: 1; visibility: visible; }
+}
 @keyframes fly-bob {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(6px); }

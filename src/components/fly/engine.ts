@@ -17,8 +17,19 @@ const RAD = Math.PI / 180;
 /** The kit frames its wireframe jet with a 30° camera (frameCamera in public/techbio-kit.js). */
 const KIT_TAN = Math.tan(15 * RAD);
 const ENGINES = ["engineL", "engineR"] as const;
-/** On portrait screens each cockpit is drawn this many viewport-widths wide (matches .portrait .ck-view in fly.css). */
-const PORTRAIT_ART = 1.85;
+/**
+ * Portrait screens can't show a 16:9 panel edge to edge and still fill the height, so each cockpit is drawn
+ * wider than the screen (art height ≈ PORTRAIT_FILL of the screen) and centred on the seat London flies
+ * from: x in the 1920-wide art, front view and side window.
+ */
+const PORTRAIT_FILL = 0.78;
+const FOCUS: Record<S.CockpitId, { front: number; side: number }> = {
+  c172: { front: 740, side: 960 },
+  c182: { front: 932, side: 1240 },
+  c421: { front: 900, side: 960 },
+  be40: { front: 1260, side: 960 },
+  crj: { front: 1280, side: 960 },
+};
 
 interface View {
   el: HTMLDivElement;
@@ -42,6 +53,9 @@ interface Rig {
   cas: Element[];
   readouts: { el: Element; key: string; last: string }[];
   panW: number;
+  /** Portrait: px each view is shifted to centre its focus (the world through the side window shifts the same). */
+  frontFx: number;
+  sideFx: number;
 }
 
 /**
@@ -67,6 +81,7 @@ const nextFrame = () => new Promise<void>((res) => requestAnimationFrame(() => r
 
 /** Starts the /fly experience inside `root` (the .fly element). Returns a cleanup function. */
 export function startFlight(root: HTMLElement): () => void {
+  root.classList.add("fly-live"); // the no-engine fallback message stays hidden from here on
   const $ = <E extends Element>(sel: string) => root.querySelector(sel) as E;
   const canvas = $<HTMLCanvasElement>(".fly-world");
   const cockpits = $<HTMLDivElement>(".fly-cockpits");
@@ -99,13 +114,25 @@ export function startFlight(root: HTMLElement): () => void {
   };
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const coarse = matchMedia("(pointer: coarse)").matches;
+  // The scene is laid out for the large viewport (mobile toolbars collapsed) and anchored to the top, so a
+  // browser toolbar sliding in or out only uncovers or hides the bottom edge — nothing rescales or jumps.
+  const lvh = document.createElement("div");
+  lvh.style.cssText = "position:fixed;top:0;left:0;width:0;height:100vh;height:100lvh;visibility:hidden;pointer-events:none";
+  root.appendChild(lvh);
+  const sceneHeight = () => Math.max(innerHeight, lvh.offsetHeight || 0);
   let W = innerWidth;
-  let H = innerHeight;
+  let H = sceneHeight();
   let portrait = H > W * 1.05;
   let disposed = false;
   /** Screen y (px) where the cockpit art wants the horizon; the exterior shot eases away from it. */
   let horizonCk = H * 0.4;
   let hzApplied = -1;
+  /** World shift (px) that keeps the view through a shifted side window registered with its frame. */
+  let viewX = 0;
+  let vxApplied = 0;
+  /** Portrait: height of the cockpit art on screen (px); the world's field of view follows it. */
+  let artH = H;
 
   /* ------------------------------------------------------------ cockpits (SVG overlays) */
   const rigs = {} as Record<S.CockpitId, Rig>;
@@ -138,6 +165,8 @@ export function startFlight(root: HTMLElement): () => void {
       cas: q('[data-part="cas"]'),
       readouts: q("[data-readout]").map((n) => ({ el: n, key: n.getAttribute("data-readout")!, last: "" })),
       panW: 0,
+      frontFx: 0,
+      sideFx: 0,
     };
   }
   /** The rig a warm-up step is rasterising right now (the frame loop leaves it alone). */
@@ -148,30 +177,50 @@ export function startFlight(root: HTMLElement): () => void {
     return s;
   };
 
+  let sized = "";
+  let lastFit = "";
   function layout() {
     W = innerWidth;
-    H = innerHeight;
+    H = sceneHeight();
+    root.style.setProperty("--scene-h", `${H}px`);
     portrait = H > W * 1.05;
     // very wide, short screens (phones on their side): centre the art vertically so the windshield isn't cropped away
     const wide = !portrait && W / H > 1.95;
     root.classList.toggle("portrait", portrait);
     const fit = portrait ? "xMidYMax meet" : wide ? "xMidYMid slice" : "xMidYMax slice";
-    for (const id of IDS) {
-      const r = rigs[id];
-      for (const v of [r.front, r.side]) v?.svg.setAttribute("preserveAspectRatio", fit);
-      r.panW = r.front.el.offsetWidth || W;
+    if (fit !== lastFit) {
+      lastFit = fit;
+      for (const id of IDS) for (const v of [rigs[id].front, rigs[id].side]) v?.svg.setAttribute("preserveAspectRatio", fit);
     }
     const dpr = Math.min(2, devicePixelRatio || 1);
-    for (const c of [sparks, trail]) {
-      c.width = Math.round(W * dpr);
-      c.height = Math.round(H * dpr);
-    }
+    // resizing a canvas reallocates (and blanks) it, so only when the size really changed
+    const size = `${W}x${H}@${dpr}`;
+    const resized = size !== sized;
+    sized = size;
+    if (resized)
+      for (const c of [sparks, trail]) {
+        c.width = Math.round(W * dpr);
+        c.height = Math.round(H * dpr);
+      }
     // where each cockpit's windshield expects the horizon: y = 430 of the 1080-tall art
-    const s = (portrait ? W * PORTRAIT_ART : Math.max(W, (H * 1920) / 1080)) / 1920;
-    const artTop = wide ? (H - 1080 * s) / 2 : H - 1080 * s;
+    const pa = portrait ? S.clamp((H * PORTRAIT_FILL) / (W * 0.5625), 1.85, 3.4) : 0;
+    const s = (portrait ? W * pa : Math.max(W, (H * 1920) / 1080)) / 1920;
+    artH = 1080 * s;
+    const artTop = wide ? (H - artH) / 2 : H - artH;
     horizonCk = artTop + 430 * s;
+    root.style.setProperty("--ck-w", portrait ? `${(W * pa).toFixed(1)}px` : "");
+    const room = Math.max(0, (W * pa - W) / 2); // never pull an edge of the art onto the screen
+    const shift = (f: number) => (portrait ? S.clamp((960 - f) * s, -room, room) : 0);
+    for (const id of IDS) {
+      const r = rigs[id];
+      r.frontFx = shift(FOCUS[id].front);
+      r.sideFx = r.side ? shift(FOCUS[id].side) : 0;
+      // both views carry the front's shift so they stay joined while the head turns (render() adds the rest)
+      for (const v of [r.front, r.side]) v?.el.style.setProperty("--fx", portrait ? `${r.frontFx.toFixed(1)}px` : "");
+      r.panW = portrait ? W * pa : W; // one view width (100vw, or --ck-w in portrait)
+    }
     hzApplied = -1;
-    if (renderer && camera) {
+    if (renderer && camera && (resized || renderer.getPixelRatio() !== dpr || renderer.domElement.width !== Math.floor(W * dpr))) {
       renderer.setPixelRatio(dpr);
       renderer.setSize(W, H, false);
       camera.aspect = W / H;
@@ -215,7 +264,7 @@ export function startFlight(root: HTMLElement): () => void {
     }
   };
   let lastW = W;
-  let lastH = H;
+  let lastH = innerHeight;
   const onResize = () => {
     const big = Math.abs(innerWidth - lastW) > 1 || Math.abs(innerHeight - lastH) > lastH * 0.2;
     lastW = innerWidth;
@@ -413,6 +462,7 @@ export function startFlight(root: HTMLElement): () => void {
     const active = activeRigs(ck);
     const frac = S.clamp(Math.abs(look) / 84);
     const dir = look >= 0 ? 1 : -1;
+    viewX = 0;
     for (const id of IDS) {
       if (id === warmId) continue;
       const r = rigs[id];
@@ -421,7 +471,9 @@ export function startFlight(root: HTMLElement): () => void {
       if (!on) continue;
       // head turn: slide the front view out and the side view in
       const hasSide = r.side && ((dir > 0 && r.side.dir === "left") || (dir < 0 && r.side.dir === "right"));
-      const panX = (hasSide ? frac : frac * 0.18) * (r.panW || W) * dir;
+      // a turned head lands the side view centred on its own focus: the pan carries the front→side difference
+      const panX = hasSide ? frac * ((r.panW || W) * dir + r.sideFx - r.frontFx) : frac * 0.18 * (r.panW || W) * dir;
+      if (hasSide && id === ck.id) viewX = r.sideFx * frac;
       const sx = shake * (noise(t * 9, 1) * 9) + rumble * noise(t * 23, 3) * 1.6;
       const sy = shake * (noise(t * 11, 2) * 7) + rumble * noise(t * 29, 5) * 1.2;
       const sr = shake * noise(t * 7, 4) * 0.5;
@@ -485,11 +537,15 @@ export function startFlight(root: HTMLElement): () => void {
       world.setFog(fn, ff);
       // the exterior shot is a free camera: ease the horizon from where the cockpit art wants it to ~37% down
       const hz = S.lerp(horizonCk, H * 0.37, smooth(0, 1, exterior));
-      if (Math.abs(hz - hzApplied) > 0.25) {
-        camera.setViewOffset(W, H, 0, H / 2 - hz, W, H);
+      if (Math.abs(hz - hzApplied) > 0.25 || Math.abs(viewX - vxApplied) > 0.25) {
+        camera.setViewOffset(W, H, -viewX, H / 2 - hz, W, H);
         hzApplied = hz;
+        vxApplied = viewX;
       }
-      camera.fov = portrait ? 66 : S.sample(S.FOV, p);
+      const fov = S.sample(S.FOV, p);
+      // portrait (and wide phones, where the art is taller than the screen): keep the world at the same scale
+      // against the cockpit art as on a 16:9 screen
+      camera.fov = portrait || (coarse && artH > H + 1) ? (2 * Math.atan(Math.tan((fov * RAD) / 2) * (H / artH))) / RAD : fov;
       camera.updateProjectionMatrix();
       world.setPointScale((H * renderer.getPixelRatio()) / (2 * Math.tan((camera.fov * RAD) / 2)));
       const jy = shake * noise(t * 5.3, 7) * 1.6 + rumble * noise(t * 17, 8) * 0.25;
@@ -498,7 +554,9 @@ export function startFlight(root: HTMLElement): () => void {
       const exitYaw = 5 * S.EASE.inOut(S.seg(p, S.JET_EXIT[0], S.JET_EXIT[1])); // the chase camera leans after it a little
       eul.set((pose.pitch + jp) * RAD, (pose.yaw + jy + exitYaw) * RAD, -(roll + jr) * RAD, "YXZ");
       qAc.setFromEuler(eul);
-      eul.set(lookPitch * RAD, look * RAD, 0, "YXZ");
+      // portrait tablets show the middle of the C172's side window: look a bit further left so the 125th FW sign is in it
+      const lookCam = look + (portrait && W >= 600 ? 14 * S.clamp(look / 84) : 0);
+      eul.set(lookPitch * RAD, lookCam * RAD, 0, "YXZ");
       qHead.setFromEuler(eul);
       camera.quaternion.copy(qAc).multiply(qHead);
       camera.position.set(pose.pos[0], pose.pos[1] + shake * noise(t * 8, 12) * 1.5, pose.pos[2]);
@@ -525,7 +583,7 @@ export function startFlight(root: HTMLElement): () => void {
       ch.el.classList.toggle("on", p >= ch.c.p0 && (p < ch.c.p1 || (ch.last && p <= ch.c.p1)));
     }
     const ac = S.AIRCRAFT[ck.id];
-    setHud("aircraft", ac.name);
+    setHud("aircraft", W < 400 && ac.short ? ac.short : ac.name);
     setHud("tail", ac.tail);
     setHud("alt", Math.round(alt / 10) * 10 >= 18000 ? `FL${Math.round(alt / 100)}` : `${Math.round(alt).toLocaleString("en-US")} ft`);
     setHud("ias", `${Math.round(ias)} kt`);
@@ -829,5 +887,6 @@ export function startFlight(root: HTMLElement): () => void {
       renderer.forceContextLoss(); // hand the GL context back now, not whenever GC gets to it
     }
     cockpits.innerHTML = "";
+    lvh.remove();
   };
 }
