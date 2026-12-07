@@ -331,11 +331,18 @@ html.fly-doc body {
     -webkit-mask-image: linear-gradient(transparent 10%, rgba(0, 0, 0, 0.25) 18%, #000 30%);
     mask-image: linear-gradient(transparent 10%, rgba(0, 0, 0, 0.25) 18%, #000 30%);
   }
+  /* …but parts hung from that faded frame would float (the C172's compass and OAT gauge) */
+  &.portrait .ck-front [data-part="hung"] { display: none; }
+  /* the jump door's frame must stay solid: the skydivers pass right behind its top corner */
+  &.portrait .ck-rig[data-ck="c182"] .ck-side svg {
+    -webkit-mask-image: linear-gradient(transparent 4%, #000 14%);
+    mask-image: linear-gradient(transparent 4%, #000 14%);
+  }
   &.portrait .pop[data-pop="intro"] { top: 76px; } /* tall screens: the sky above the cockpit, not its ceiling */
   @media (min-width: 761px) {
     &.portrait .pop[data-place="left"],
     &.portrait .pop[data-place="right"] { top: 96px; translate: none; }
-    &.portrait .pop[data-place="center"] { top: 96px; translate: -50% 0; }
+    &.portrait .pop[data-place="center"]:not([data-pop="end"]) { top: 96px; translate: -50% 0; }
   }
   @media (max-width: 860px) {
     .fly-rail span:not(.on) { display: none; }
@@ -362,8 +369,10 @@ html.fly-doc body {
   /* where cards sit at the top they'd land on a transformation title that's still fading: let the card win */
   @media (max-width: 760px), (max-height: 520px) and (min-aspect-ratio: 4/3) {
     .fly-xf { transition: opacity 0.25s ease; }
-    &:has(.pop.on:is([data-pop="wheelsup"], [data-pop="slate"])) .fly-xf { opacity: 0 !important; }
+    &:has(.pop.on:is([data-pop="wheelsup"], [data-pop="zade"], [data-pop="slate"])) .fly-xf { opacity: 0 !important; }
   }
+  &.portrait .fly-xf { transition: opacity 0.25s ease; }
+  &.portrait:has(.pop.on:is([data-pop="wheelsup"], [data-pop="zade"], [data-pop="slate"])) .fly-xf { opacity: 0 !important; }
   /* small tablets in portrait (iPad mini): phone layout, but cards keep a readable width */
   @media (min-width: 600px) and (max-width: 760px) and (min-height: 521px) {
     .pop-card { width: min(460px, 100%); }
@@ -402,6 +411,7 @@ html.fly-doc body {
     .pop[data-pop="end"] { left: 50%; right: auto; }
     .pop[data-place="center"],
     .pop[data-place="top"] { top: 56px; translate: -50% 0; }
+    .pop[data-pop="furlough"] { left: auto; right: 16px; translate: none; }
     .pop-card { width: min(390px, calc(100vw - 32px)); padding: 16px 18px; border-radius: 14px; }
     .pop h2 { margin-top: 8px; font-size: 26px; }
     .pop-m { margin-top: 10px; }

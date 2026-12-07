@@ -599,7 +599,8 @@ function front() {
   // laptop width (the right-hand one would only ever hide behind the Exit button, so it is left out)
   o.push(vent(330, 40, 20));
   o.push(line(0, 20, 120, 34, "s1 dim"), line(1700, 18, 1920, 30, "s1 dim"));
-  o.push(compass(MID, 92), oat(566, 150));
+  // hung from the windshield top: portrait screens fade that frame away, so they hide these too (fly.css)
+  o.push(g({ "data-part": "hung" }, compass(MID, 92), oat(566, 150)));
 
   // --- glareshield
   o.push(path("M158 520Q170 538 250 538L1426 538", "s"), path("M1426 538C1482 540 1500 572 1566 572L1832 570", "s"));
